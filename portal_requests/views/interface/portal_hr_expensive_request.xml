@@ -26,6 +26,34 @@
             </field>
         </record>
 
+        <record id="view_portal_hr_expensive_request_search" model="ir.ui.view">
+            <field name="name">portal.hr.expensive.request.search</field>
+            <field name="model">portal.hr.expensive.request</field>
+            <field name="arch" type="xml">
+                <search string="Gastos">
+                    <field name="user_id" string="Usuario"/>
+                    <field name="project" string="Proyecto"/>
+                    <field name="type"/>
+                    <field name="status"/>
+                    <separator/>
+                    <filter string="Pendiente de reembolsar" name="pending_reimburse"
+                            domain="[('type', '=', 'liquidacion_gastos'), ('liquidation_pending_amount', '!=', 0)]"/>
+                    <filter string="Con importe reembolsado" name="with_reimbursed"
+                            domain="[('liquidation_paid_amount', '!=', 0)]"/>
+                    <filter string="Con diferencia sin justificar" name="with_difference"
+                            domain="[('type', '=', 'liquidacion_gastos'), ('liquidation_difference', '!=', 0)]"/>
+                    <filter string="Liquidaciones de gastos" name="liquidations"
+                            domain="[('type', '=', 'liquidacion_gastos')]"/>
+                    <group>
+                        <filter string="Usuario" name="group_user" context="{'group_by': 'user_id'}"/>
+                        <filter string="Proyecto" name="group_project" context="{'group_by': 'project'}"/>
+                        <filter string="Tipo" name="group_type" context="{'group_by': 'type'}"/>
+                        <filter string="Estado" name="group_status" context="{'group_by': 'status'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
         <record id="view_portal_hr_expensive_request_form" model="ir.ui.view">
             <field name="name">portal.hr.expensive.request.form</field>
             <field name="model">portal.hr.expensive.request</field>
@@ -114,13 +142,13 @@
                             <button name="action_view_invoice" type="object" class="oe_stat_button" icon="fa-pencil-square-o" invisible="not invoice_created">
                         <field name="invoice_count" widget="statinfo" string="Invoices"/>
                     </button>
-                            <button name="action_view_expense" type="object" class="oe_stat_button"
-                                    icon="fa-money" string="Gasto" invisible="not expense_id"/>
-                            <field name="expense_id" invisible="1"/>
                             <button name="action_view_employee_invoices" type="object" class="oe_stat_button"
                                     icon="fa-file-text-o" invisible="not employee_invoice_count">
                                 <field name="employee_invoice_count" widget="statinfo" string="Facturas AICIA"/>
                             </button>
+                            <button name="action_view_expense" type="object" class="oe_stat_button"
+                                    icon="fa-money" string="Gasto" invisible="not expense_id"/>
+                            <field name="expense_id" invisible="1"/>
                         </div>
                         <widget name="web_ribbon" title="Reembolsada" bg_color="text-bg-success"
                                 invisible="not is_reimbursed"/>

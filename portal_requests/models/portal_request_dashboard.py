@@ -59,7 +59,7 @@ class PortalRequestDashboard(models.Model):
                 'res_model': 'portal.hr.expensive.request',
                 'view_mode': 'list,form',
                 'domain': self._gratification_domain('approved_purchase_responsible'),
-                'context': {'group_by': 'project'},
+                'context': {'search_default_group_project': 1},
             }
         if self.env.user.has_group('portal_requests.group_director_investigation_and_development') or self.env.user.has_group(
             'portal_requests.group_director_manager'):
@@ -69,7 +69,7 @@ class PortalRequestDashboard(models.Model):
                 'res_model': 'portal.hr.expensive.request',
                 'view_mode': 'list,form',
                 'domain': [('status', 'in', ('approved_by_boss_group', 'approved_purchase_responsible', 'approved_director'))],
-                'context': {'group_by': 'project'},
+                'context': {'search_default_group_project': 1},
             }
         if self.env.user.has_group('portal_requests.group_personnel_purchase_responsible'):
             return {
@@ -78,7 +78,7 @@ class PortalRequestDashboard(models.Model):
                 'res_model': 'portal.hr.expensive.request',
                 'view_mode': 'list,form',
                 'domain': [('status', '=', 'approved_purchase_responsible')],
-                'context': {'group_by': 'project'},
+                'context': {'search_default_group_project': 1},
             }
         if self.env.user.has_group('portal_requests.group_equip_boss'):
             return {
@@ -87,7 +87,7 @@ class PortalRequestDashboard(models.Model):
                 'res_model': 'portal.hr.expensive.request',
                 'view_mode': 'list,form',
                 'domain': [('status', '=', 'approved_by_boss_group'), ('equip_boss', '=', self.env.user.id)],
-                'context': {'group_by': 'project'},
+                'context': {'search_default_group_project': 1},
             }
         if self.env.user.has_group('portal_requests.group_project_boss'):
             return {
@@ -96,7 +96,7 @@ class PortalRequestDashboard(models.Model):
                 'res_model': 'portal.hr.expensive.request',
                 'view_mode': 'list,form',
                 'domain': [('status', '=', 'to_revise'), ('user_id', '=', self.env.user.id)],
-                'context': {'group_by': 'project'},
+                'context': {'search_default_group_project': 1},
             }
 
 
@@ -249,7 +249,7 @@ class PortalRequestDashboard(models.Model):
                 'res_model': 'portal.hr.expensive.request',
                 'view_mode': 'list,form',
                 'domain': self._gratification_domain('approve'),
-                'context': {'group_by': 'project'},
+                'context': {'search_default_group_project': 1},
             }
         return {
             'name': _('Gastos Aprobadas'),
@@ -257,7 +257,7 @@ class PortalRequestDashboard(models.Model):
             'res_model': 'portal.hr.expensive.request',
             'view_mode': 'list,form',
                 'domain': [('status', '=', 'approve')],
-            'context': {'group_by': 'project'},
+            'context': {'search_default_group_project': 1},
         }
     def open_approved_document(self):
         return {
@@ -342,7 +342,7 @@ class PortalRequestDashboard(models.Model):
             'res_model': 'portal.hr.expensive.request',
             'view_mode': 'list,form',
             'domain': [('approved', '=', False), ('is_revised', '=', True), ('move_type', '=', 'out_invoice')],
-            'context': {'group_by': 'project'},
+            'context': {'search_default_group_project': 1},
         }
 
     def open_rejected_document(self):

@@ -17,7 +17,7 @@ class PortalHrExpensiveRequest(models.Model):
         for record in self:
             record.computed_name = F"Solicitud de Gasto para {record.project.name}"
 
-    user_id = fields.Many2one('res.users', string='User', required=True)
+    user_id = fields.Many2one('res.users', string='Usuario', required=True)
     type = fields.Selection([
         ('bienes_servicios', 'Compra de bienes o servicios'),
         ('material_inventariable', 'Pago de material inventariable'),
@@ -65,13 +65,13 @@ class PortalHrExpensiveRequest(models.Model):
     employee_invoice_count = fields.Integer(compute='_compute_liquidation_amounts')
     liquidation_invoices_amount = fields.Monetary(
         string='Importe de las facturas', currency_field='currency_id',
-        compute='_compute_liquidation_amounts')
+        compute='_compute_liquidation_amounts', store=True)
     liquidation_tickets_amount = fields.Monetary(
         string='Importe de los tickets', currency_field='currency_id',
-        compute='_compute_liquidation_amounts')
+        compute='_compute_liquidation_amounts', store=True)
     liquidation_difference = fields.Monetary(
         string='Diferencia sin justificar', currency_field='currency_id',
-        compute='_compute_liquidation_amounts',
+        compute='_compute_liquidation_amounts', store=True,
         help='Total declarado menos facturas y tickets registrados en contabilidad.')
     is_reimbursed = fields.Boolean(
         string='Reembolsada al empleado', compute='_compute_is_reimbursed')
@@ -114,16 +114,17 @@ class PortalHrExpensiveRequest(models.Model):
 
     liquidation_paid_amount = fields.Monetary(
         string='Reembolsado', currency_field='currency_id',
-        compute='_compute_reimbursement_amounts',
+        compute='_compute_reimbursement_amounts', store=True,
         help='Importe ya pagado al empleado.')
     liquidation_pending_amount = fields.Monetary(
         string='Pendiente de reembolsar', currency_field='currency_id',
-        compute='_compute_reimbursement_amounts',
+        compute='_compute_reimbursement_amounts', store=True,
         help='Importe contabilizado que todavía no se ha pagado al empleado.')
 
     @api.depends(
+        'type', 'employee_invoice_ids.employee_transfer_move_id.state',
         'employee_invoice_ids.employee_transfer_move_id.line_ids.amount_residual',
-        'expense_id.account_move_id.line_ids.amount_residual')
+        'expense_id.account_move_id.state', 'expense_id.account_move_id.line_ids.amount_residual')
     def _compute_reimbursement_amounts(self):
         for record in self:
             owed = paid = pending = 0.0
