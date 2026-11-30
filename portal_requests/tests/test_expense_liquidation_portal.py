@@ -139,6 +139,7 @@ class TestExpenseLiquidationPortal(HttpCase, ExpenseRoutingSetupMixin):
                 'user_id': str(self.team_member.id),
                 'company_id': str(self.analytic.id),
                 'gratification_amount': '250,50',
+                'gratification_beneficiary': ' Luis Gómez ',
                 'hired_by_aicia': '1',
             },
             files=[('file', (name, PDF, 'application/pdf')) for name in ('uno.pdf', 'dos.pdf', 'tres.pdf')],
@@ -146,6 +147,7 @@ class TestExpenseLiquidationPortal(HttpCase, ExpenseRoutingSetupMixin):
         self.assertEqual(response.status_code, 303)
         request = self._last_request()
         self.assertEqual(request.gratification_amount, 250.5)
+        self.assertEqual(request.gratification_beneficiary, 'Luis Gómez')
         self.assertTrue(request.hired_by_aicia)
         attachments = self.env['ir.attachment'].sudo().search(
             [('res_model', '=', request._name), ('res_id', '=', request.id)])

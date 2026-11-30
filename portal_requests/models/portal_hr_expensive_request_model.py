@@ -41,6 +41,7 @@ class PortalHrExpensiveRequest(models.Model):
     expense_id = fields.Many2one('hr.expense', string='Gasto', copy=False, readonly=True)
     # Gratificación: importe solicitado y si la persona está contratada por AICIA
     # (en ese caso la revisa Personal y compras en lugar de Clientes y Becarios).
+    gratification_beneficiary = fields.Char(string='Beneficiario de la gratificación', copy=False, tracking=True)
     hired_by_aicia = fields.Boolean(string='Contratado AICIA', copy=False, tracking=True)
     gratification_amount = fields.Monetary(
         string='Importe de la gratificación', currency_field='currency_id', tracking=True)

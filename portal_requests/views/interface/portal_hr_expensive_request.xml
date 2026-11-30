@@ -190,6 +190,7 @@
                                        decoration-success="liquidation_pending_amount == 0 and liquidation_paid_amount != 0"/>
                             </group>
                             <group string="Pago de gratificación" invisible="type != 'gratificacion'">
+                                <field name="gratification_beneficiary" readonly="1"/>
                                 <field name="gratification_amount" readonly="1"/>
                                 <field name="hired_by_aicia" readonly="1"/>
                                 <field name="is_paid" readonly="1"/>

@@ -80,10 +80,12 @@ class PortalHrExpensiveRequestController(Controller):
         payment_order_files = []
         hired_by_aicia = False
         gratification_amount = 0.0
+        gratification_beneficiary = False
         if expensive_type == 'gratificacion':
             hired_by_aicia = bool(post.get('hired_by_aicia'))
+            gratification_beneficiary = (post.get('gratification_beneficiary') or '').strip()
             gratification_amount = self._parse_amount(post.get('gratification_amount'))
-            if gratification_amount <= 0:
+            if gratification_amount <= 0 or not gratification_beneficiary:
                 return request.redirect('/portal/hr_expensive_request?error=gratification')
         if expensive_type == 'liquidacion_gastos':
             liquidation_amount = self._parse_amount(post.get('liquidation_amount'))
@@ -119,6 +121,7 @@ class PortalHrExpensiveRequestController(Controller):
             'liquidation_amount': liquidation_amount,
             'hired_by_aicia': hired_by_aicia,
             'gratification_amount': gratification_amount,
+            'gratification_beneficiary': gratification_beneficiary,
         })
         if expensive_type == 'liquidacion_gastos':
             for ticket_file in ticket_files:

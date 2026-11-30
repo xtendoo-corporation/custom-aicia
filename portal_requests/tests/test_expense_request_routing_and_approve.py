@@ -129,27 +129,35 @@ class TestExpenseRequestSubmitRouting(HttpCase, ExpenseRoutingSetupMixin):
         self.assertEqual(expense.status, 'approved_by_boss_group')
 
     def test_team_member_gratification_needs_boss_approval(self):
-        self._submit(self.team_member, 'gratificacion', gratification_amount='500')
+        self._submit(self.team_member, 'gratificacion', gratification_amount='500', gratification_beneficiary='Ana Pérez')
         expense = self._last_request_for(self.team_member)
         self.assertEqual(expense.type, 'gratificacion')
         self.assertEqual(expense.status, 'approved_by_boss_group')
         self.assertEqual(expense.gratification_amount, 500.0)
         self.assertFalse(expense.hired_by_aicia)
+        self.assertEqual(expense.gratification_beneficiary, 'Ana Pérez')
 
     def test_gratification_requires_amount(self):
         response = self._submit(self.team_member, 'gratificacion')
         self.assertIn('error=gratification', response.headers['Location'])
         self.assertFalse(self._last_request_for(self.team_member))
 
+    def test_gratification_requires_beneficiary(self):
+        for beneficiary in (None, '   '):
+            extra = {} if beneficiary is None else {'gratification_beneficiary': beneficiary}
+            response = self._submit(self.team_member, 'gratificacion', gratification_amount='500', **extra)
+            self.assertIn('error=gratification', response.headers['Location'])
+        self.assertFalse(self._last_request_for(self.team_member))
+
     def test_hired_by_aicia_gratification_goes_to_personnel(self):
         # El Jefe de Equipo solicita directamente al segundo aprobador.
-        self._submit(self.boss, 'gratificacion', gratification_amount='300', hired_by_aicia='1')
+        self._submit(self.boss, 'gratificacion', gratification_amount='300', gratification_beneficiary='Ana Pérez', hired_by_aicia='1')
         hired = self._last_request_for(self.boss)
         self.assertTrue(hired.hired_by_aicia)
         self.assertEqual(hired.status, 'approved_purchase_responsible')
         self.assertEqual(
             hired._second_approver_group_xmlid(), 'portal_requests.group_personnel_purchase_responsible')
-        self._submit(self.boss, 'gratificacion', gratification_amount='300')
+        self._submit(self.boss, 'gratificacion', gratification_amount='300', gratification_beneficiary='Ana Pérez')
         normal = self._last_request_for(self.boss)
         self.assertFalse(normal.hired_by_aicia)
         self.assertEqual(

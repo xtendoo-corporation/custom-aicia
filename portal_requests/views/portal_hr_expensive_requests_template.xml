@@ -23,7 +23,7 @@
                                     Por favor, complete el siguiente formulario para enviar una solicitud de gasto.
                                 </p>
                                 <div t-if="request.params.get('error') == 'gratification'" class="alert alert-danger" role="alert">
-                                    En una solicitud de gratificación indique el importe de la gratificación.
+                                    En una solicitud de gratificación indique el beneficiario y el importe de la gratificación.
                                 </div>
                                 <div t-if="request.params.get('error') == 'liquidation'" class="alert alert-danger" role="alert">
                                     En una liquidación de gastos indique el importe total adelantado y adjunte al
@@ -117,6 +117,17 @@
                                             </div>
                                             <!--GRATIFICACIÓN: importe y contratado AICIA-->
                                             <div class="mb-0 py-2 col-12" id="gratification_div" style="display: none;">
+                                                <div class="row s_col_no_resize s_col_no_bgcolor mb-3">
+                                                    <label class="col-form-label col-sm-auto s_website_form_label"
+                                                           style="width: 200px" for="gratification_beneficiary">
+                                                        <span class="s_website_form_label_content">Beneficiario de la gratificación</span>
+                                                        <span class="s_website_form_mark">*</span>
+                                                    </label>
+                                                    <div class="col-sm">
+                                                        <input type="text" class="form-control" id="gratification_beneficiary"
+                                                               name="gratification_beneficiary" maxlength="255"/>
+                                                    </div>
+                                                </div>
                                                 <div class="row s_col_no_resize s_col_no_bgcolor mb-3">
                                                     <label class="col-form-label col-sm-auto s_website_form_label"
                                                            style="width: 200px" for="gratification_amount">
@@ -319,11 +330,14 @@
                                         var is_gratification = expensive_type === "gratificacion";
                                         document.getElementById("gratification_div").style.display = is_gratification ? "block" : "none";
                                         var gratification_amount = document.getElementById("gratification_amount");
-                                        if (is_gratification) {
-                                            gratification_amount.setAttribute("required", "required");
-                                        } else {
-                                            gratification_amount.removeAttribute("required");
-                                        }
+                                        var gratification_beneficiary = document.getElementById("gratification_beneficiary");
+                                        [gratification_amount, gratification_beneficiary].forEach(function (input) {
+                                            if (is_gratification) {
+                                                input.setAttribute("required", "required");
+                                            } else {
+                                                input.removeAttribute("required");
+                                            }
+                                        });
                                         if (is_gratification) {
                                             expense_file.setAttribute("multiple", "multiple");
                                             expense_file_label.textContent = "Documentos";
