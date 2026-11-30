@@ -149,6 +149,12 @@
                                                 <p><span class="badge bg-info">Sí</span></p>
                                             </div>
                                         </div>
+                                        <div class="row mb-3" t-if="expense.type == 'gratificacion'">
+                                            <div class="col-md-6">
+                                                <strong>Beneficiario de la gratificación:</strong>
+                                                <p><span t-field="expense.gratification_beneficiary"/></p>
+                                            </div>
+                                        </div>
                                         <div class="row mb-3" t-if="expense.type == 'liquidacion_gastos' and expense.liquidation_amount">
                                             <div class="col-md-6">
                                                 <strong>Importe total adelantado:</strong>

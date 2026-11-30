@@ -38,3 +38,5 @@ from . import test_secretary_access
 from . import test_expense_liquidation_employee_invoices
 from . import test_expense_liquidation_portal
 from . import test_account_payment_analytic
+from . import test_gratification_beneficiary
+from . import test_form_project_label

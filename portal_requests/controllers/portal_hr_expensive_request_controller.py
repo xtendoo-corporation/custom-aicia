@@ -164,6 +164,7 @@ class PortalHrExpensiveRequestController(Controller):
                             <li><strong>Enlace:</strong> <a href="{expensive_request_link}">Solicitud</a></li>
                         <ul>
                         </p>
+                        {expensive_request._gratification_beneficiary_html()}
                         <p>Saludos cordiales, Odoo</p>
                     """
             email = admin_user.email

@@ -1,3 +1,5 @@
+import html
+
 from odoo import _, models, fields, api
 from odoo.exceptions import AccessError, UserError
 
@@ -706,6 +708,14 @@ class PortalHrExpensiveRequest(models.Model):
         for record in self:
             record.is_revised = False
 
+    def _gratification_beneficiary_html(self):
+        """Párrafo con el beneficiario, para que el aprobador sepa a quién se paga."""
+        self.ensure_one()
+        if self.type != 'gratificacion':
+            return ''
+        beneficiary = html.escape(self.gratification_beneficiary or '')
+        return f'<p><strong>Beneficiario de la gratificación:</strong> {beneficiary}</p>'
+
     def _send_purchase_request_mail(self,type, users_to_send, user_name, company_name, notes=""):
             backend_link = f"/web#id={self.id}&cids=1-24-28-29-32-25-30-31&menu_id=899&active_id=1&model=portal.hr.expensive.request&view_type=form"
             if type == 'to_revise':
@@ -716,6 +726,7 @@ class PortalHrExpensiveRequest(models.Model):
                     body_html = f"""
                                 <p>Estimado/a {admin_name},</p>
                                 <p>Se ha solicitado una nueva revisión de la solicitud de gasto, por parte de {user_name}.</p>
+                                {self._gratification_beneficiary_html()}
                                 <p>Puede acceder a ella a traves del siguiente enlace:</p>
                                 <p><strong>Enlace:</strong> <a href="{expensive_request_link}">Solicitud</a></p>
                                 <p>Saludos cordiales, Odoo</p>
@@ -736,6 +747,7 @@ class PortalHrExpensiveRequest(models.Model):
                     body_html = f"""
                                 <p>Estimado/a {admin_name},</p>
                                 <p>La solicitud de gasto en el proyecto {company_name} ha sido aprobada por el jefe de equipo ({user_name}).</p>
+                                {self._gratification_beneficiary_html()}
                                 <p>Puede acceder a ella a traves del siguiente enlace:</p>
                                 <p><strong>Enlace:</strong> <a href="{expensive_request_link}">Solicitud</a></p>
                                 <p>Saludos cordiales, Odoo</p>
@@ -777,6 +789,7 @@ class PortalHrExpensiveRequest(models.Model):
                     body_html = f"""
                                 <p>Estimado/a {admin_name},</p>
                                 <p>La solicitud de gasto en el proyecto {company_name} ha sido aprobada por el responsable de compras ({user_name}).</p>
+                                {self._gratification_beneficiary_html()}
                                 <p>Puede acceder a ella a traves del siguiente enlace:</p>
                                 <p><strong>Enlace:</strong> <a href="{expensive_request_link}">Solicitud</a></p>
                                 <p>Saludos cordiales, Odoo</p>
