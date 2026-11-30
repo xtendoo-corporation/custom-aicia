@@ -130,6 +130,27 @@ class TestExpenseLiquidationPortal(HttpCase, ExpenseRoutingSetupMixin):
             sorted(self._last_request().payment_order_attachment_ids.mapped('name')),
             ['orden_pago_a.xlsx', 'orden_pago_b.xlsx', 'orden_pago_c.xlsx'])
 
+    def test_gratification_accepts_several_documents(self):
+        response = self.url_open(
+            '/portal/hr_expensive_request/submit',
+            data={
+                'csrf_token': Request.csrf_token(self),
+                'expensive_type': 'gratificacion',
+                'user_id': str(self.team_member.id),
+                'company_id': str(self.analytic.id),
+                'gratification_amount': '250,50',
+                'hired_by_aicia': '1',
+            },
+            files=[('file', (name, PDF, 'application/pdf')) for name in ('uno.pdf', 'dos.pdf', 'tres.pdf')],
+            allow_redirects=False)
+        self.assertEqual(response.status_code, 303)
+        request = self._last_request()
+        self.assertEqual(request.gratification_amount, 250.5)
+        self.assertTrue(request.hired_by_aicia)
+        attachments = self.env['ir.attachment'].sudo().search(
+            [('res_model', '=', request._name), ('res_id', '=', request.id)])
+        self.assertEqual(sorted(attachments.mapped('name')), ['dos.pdf', 'tres.pdf', 'uno.pdf'])
+
     def test_detail_shows_payment_order_badge(self):
         self._submit('120', tickets=['taxi.pdf'], payment_orders=['gastos.xlsx'])
         response = self.url_open(f'/my/expenses/{self._last_request().id}')

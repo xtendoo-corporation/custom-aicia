@@ -86,7 +86,7 @@ class TestExpenseRequestSubmitRouting(HttpCase, ExpenseRoutingSetupMixin):
             team_member_vals={'password': self.password},
         )
 
-    def _submit(self, user, expense_type='bienes_servicios'):
+    def _submit(self, user, expense_type='bienes_servicios', **extra):
         self.authenticate(user.login, self.password)
         return self.url_open(
             '/portal/hr_expensive_request/submit',
@@ -96,6 +96,7 @@ class TestExpenseRequestSubmitRouting(HttpCase, ExpenseRoutingSetupMixin):
                 'user_id': str(user.id),
                 'company_id': str(self.analytic.id),
                 'is_more': '',
+                **extra,
             },
             allow_redirects=False,
         )
@@ -128,10 +129,31 @@ class TestExpenseRequestSubmitRouting(HttpCase, ExpenseRoutingSetupMixin):
         self.assertEqual(expense.status, 'approved_by_boss_group')
 
     def test_team_member_gratification_needs_boss_approval(self):
-        self._submit(self.team_member, 'gratificacion')
+        self._submit(self.team_member, 'gratificacion', gratification_amount='500')
         expense = self._last_request_for(self.team_member)
         self.assertEqual(expense.type, 'gratificacion')
         self.assertEqual(expense.status, 'approved_by_boss_group')
+        self.assertEqual(expense.gratification_amount, 500.0)
+        self.assertFalse(expense.hired_by_aicia)
+
+    def test_gratification_requires_amount(self):
+        response = self._submit(self.team_member, 'gratificacion')
+        self.assertIn('error=gratification', response.headers['Location'])
+        self.assertFalse(self._last_request_for(self.team_member))
+
+    def test_hired_by_aicia_gratification_goes_to_personnel(self):
+        # El Jefe de Equipo solicita directamente al segundo aprobador.
+        self._submit(self.boss, 'gratificacion', gratification_amount='300', hired_by_aicia='1')
+        hired = self._last_request_for(self.boss)
+        self.assertTrue(hired.hired_by_aicia)
+        self.assertEqual(hired.status, 'approved_purchase_responsible')
+        self.assertEqual(
+            hired._second_approver_group_xmlid(), 'portal_requests.group_personnel_purchase_responsible')
+        self._submit(self.boss, 'gratificacion', gratification_amount='300')
+        normal = self._last_request_for(self.boss)
+        self.assertFalse(normal.hired_by_aicia)
+        self.assertEqual(
+            normal._second_approver_group_xmlid(), 'portal_requests.group_intern_partner_responsible')
 
 
 @tagged('post_install', '-at_install')

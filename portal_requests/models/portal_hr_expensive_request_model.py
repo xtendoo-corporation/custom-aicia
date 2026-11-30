@@ -39,6 +39,24 @@ class PortalHrExpensiveRequest(models.Model):
     invoice_created = fields.Many2one('account.move', string='Invoice Created')
     invoice_count = fields.Integer(default=1, string='Invoice Count')
     expense_id = fields.Many2one('hr.expense', string='Gasto', copy=False, readonly=True)
+    # Gratificación: importe solicitado y si la persona está contratada por AICIA
+    # (en ese caso la revisa Personal y compras en lugar de Clientes y Becarios).
+    hired_by_aicia = fields.Boolean(string='Contratado AICIA', copy=False, tracking=True)
+    gratification_amount = fields.Monetary(
+        string='Importe de la gratificación', currency_field='currency_id', tracking=True)
+    invoice_amount = fields.Monetary(
+        string='Importe de la factura', currency_field='invoice_currency_id',
+        compute='_compute_invoice_amount',
+        help='Total de la factura de proveedor asociada a la solicitud (sin contar las canceladas).')
+    invoice_currency_id = fields.Many2one('res.currency', compute='_compute_invoice_amount')
+
+    @api.depends('invoice_created.amount_total', 'invoice_created.state', 'invoice_created.currency_id')
+    def _compute_invoice_amount(self):
+        for record in self:
+            invoices = record.sudo().invoice_created.filtered(lambda move: move.state != 'cancel')
+            record.invoice_amount = sum(invoices.mapped('amount_total'))
+            record.invoice_currency_id = invoices[:1].currency_id or record.currency_id
+
     is_paid = fields.Boolean(string='Pagada', default=False, copy=False, tracking=True)
     paid_date = fields.Date(string='Fecha de pago', copy=False)
     paid_by_id = fields.Many2one('res.users', string='Pagada por', copy=False)
@@ -88,18 +106,24 @@ class PortalHrExpensiveRequest(models.Model):
             record.currency_id = (record.project.company_id or self.env.company).currency_id
 
     @api.depends(
-        'liquidation_amount', 'employee_invoice_ids.amount_total', 'employee_invoice_ids.state',
-        'expense_id.total_amount_currency')
+        'type', 'liquidation_amount', 'employee_invoice_ids.amount_total', 'employee_invoice_ids.state',
+        'expense_id.total_amount_currency', 'invoice_created.amount_total', 'invoice_created.state')
     def _compute_liquidation_amounts(self):
         for record in self:
-            invoices = record.sudo().employee_invoice_ids.filtered(
-                lambda move: move.state != 'cancel')
+            is_liquidation = record.type == 'liquidacion_gastos'
+            # Liquidación: facturas pagadas por el empleado. Resto de tipos: la
+            # factura de proveedor asociada a la solicitud.
+            invoices = (record.sudo().employee_invoice_ids if is_liquidation
+                        else record.sudo().invoice_created).filtered(lambda move: move.state != 'cancel')
             invoices_amount = sum(invoices.mapped('amount_total'))
             tickets_amount = record.sudo().expense_id.total_amount_currency
-            record.employee_invoice_count = len(invoices)
+            record.employee_invoice_count = len(record.sudo().employee_invoice_ids.filtered(
+                lambda move: move.state != 'cancel'))
             record.liquidation_invoices_amount = invoices_amount
             record.liquidation_tickets_amount = tickets_amount
-            record.liquidation_difference = record.liquidation_amount - invoices_amount - tickets_amount
+            # La diferencia sin justificar solo tiene sentido en la liquidación.
+            record.liquidation_difference = (
+                record.liquidation_amount - invoices_amount - tickets_amount if is_liquidation else 0.0)
 
     def _employee_payable_lines(self):
         """Apuntes a pagar al empleado: el traslado de cada factura y el
@@ -232,9 +256,10 @@ class PortalHrExpensiveRequest(models.Model):
     @api.depends('type', 'status', 'is_paid')
     @api.depends_context('uid')
     def _compute_show_mark_paid_button(self):
-        is_intern_partner = self.env.user.has_group('portal_requests.group_intern_partner_responsible')
         for rec in self:
-            rec.show_mark_paid_button = is_intern_partner and rec._is_gratification_pending_payment()
+            rec.show_mark_paid_button = (
+                rec._is_gratification_pending_payment()
+                and self.env.user.has_group(rec._second_approver_group_xmlid()))
 
     def _is_gratification_pending_payment(self):
         self.ensure_one()
@@ -263,11 +288,12 @@ class PortalHrExpensiveRequest(models.Model):
         """Grupo que actúa como segundo aprobador según el tipo de solicitud.
 
         La gratificación la revisa el Responsable de Clientes y Becarios
-        (clientes@aicia.es); el resto de tipos, el Responsable de Personal y
-        compras (personal@aicia.es).
+        (clientes@aicia.es), salvo que la persona esté contratada por AICIA:
+        entonces, como el resto de tipos, el Responsable de Personal y compras
+        (personal@aicia.es).
         """
         self.ensure_one()
-        if self.type == 'gratificacion':
+        if self.type == 'gratificacion' and not self.hired_by_aicia:
             return 'portal_requests.group_intern_partner_responsible'
         return 'portal_requests.group_personnel_purchase_responsible'
 
@@ -291,7 +317,7 @@ class PortalHrExpensiveRequest(models.Model):
             user_to_notify = self.env['res.users'].sudo().search(
                 [('group_ids', 'in', self.env.ref(self._second_approver_group_xmlid()).id)])
             self._send_purchase_request_mail('approved_by_boss_group', user_to_notify, self.user_id.name, self.project.name)
-            if self.type == 'gratificacion':
+            if self.type == 'gratificacion' and not self.hired_by_aicia:
                 return self.show_notificacion(
                     "¡Aprobación registrada!",
                     "La solicitud se ha enviado al responsable de clientes y becarios para su revisión.",
@@ -367,8 +393,10 @@ class PortalHrExpensiveRequest(models.Model):
 
     def action_mark_paid(self):
         self.ensure_one()
-        if not self.env.user.has_group('portal_requests.group_intern_partner_responsible'):
-            raise AccessError(_('Solo el Responsable de Clientes y Becarios puede marcar una gratificación como pagada.'))
+        if not self.env.user.has_group(self._second_approver_group_xmlid()):
+            raise AccessError(_(
+                'Solo el responsable que revisa la gratificación (Clientes y Becarios, o Personal y compras '
+                'si está contratado por AICIA) puede marcarla como pagada.'))
         if self.type != 'gratificacion':
             raise UserError(_('Solo las solicitudes de gratificación se pueden marcar como pagadas.'))
         if self.is_paid:

@@ -124,7 +124,7 @@
                                 string="Marcar como pagada"
                                 type="object"
                                 class="btn-primary"
-                                groups="portal_requests.group_intern_partner_responsible"
+                                groups="portal_requests.group_intern_partner_responsible,portal_requests.group_personnel_purchase_responsible"
                                 invisible="not show_mark_paid_button"
                                 />
                         <!-- Reembolso de la liquidación de gastos (Contabilidad) -->
@@ -166,6 +166,10 @@
                                     invisible="type != 'material_inventariable'"
                                     groups="portal_requests.group_personnel_purchase_responsible,portal_requests.group_director_manager"
                                 placeholder="Rellenar solo en caso necesario" />
+                                <field name="invoice_currency_id" invisible="1"/>
+                                <field name="invoice_created" invisible="1"/>
+                                <field name="invoice_amount"
+                                    invisible="type not in ('bienes_servicios', 'material_inventariable') or not invoice_created"/>
                                 <field name="show_project_credit" invisible="1"/>
                                 <field name="project_credit"
                                     invisible="not show_project_credit"/>
@@ -186,9 +190,11 @@
                                        decoration-success="liquidation_pending_amount == 0 and liquidation_paid_amount != 0"/>
                             </group>
                             <group string="Pago de gratificación" invisible="type != 'gratificacion'">
-                                <field name="is_paid"/>
-                                <field name="paid_date" invisible="not is_paid"/>
-                                <field name="paid_by_id" invisible="not is_paid"/>
+                                <field name="gratification_amount" readonly="1"/>
+                                <field name="hired_by_aicia" readonly="1"/>
+                                <field name="is_paid" readonly="1"/>
+                                <field name="paid_date" invisible="not is_paid" readonly="1"/>
+                                <field name="paid_by_id" invisible="not is_paid" readonly="1"/>
                             </group>
                         </group>
                         <group string="Orden de pago" invisible="type != 'bienes_servicios' or not payment_order_attachment_ids">

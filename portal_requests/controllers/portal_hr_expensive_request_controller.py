@@ -78,6 +78,13 @@ class PortalHrExpensiveRequestController(Controller):
         liquidation_amount = 0.0
         ticket_files = invoice_files = []
         payment_order_files = []
+        hired_by_aicia = False
+        gratification_amount = 0.0
+        if expensive_type == 'gratificacion':
+            hired_by_aicia = bool(post.get('hired_by_aicia'))
+            gratification_amount = self._parse_amount(post.get('gratification_amount'))
+            if gratification_amount <= 0:
+                return request.redirect('/portal/hr_expensive_request?error=gratification')
         if expensive_type == 'liquidacion_gastos':
             liquidation_amount = self._parse_amount(post.get('liquidation_amount'))
             ticket_files = self._uploaded_files('ticket_files')
@@ -98,7 +105,7 @@ class PortalHrExpensiveRequestController(Controller):
             # Usar sudo para evitar error de permisos al acceder a grupos desde portal
             group_xmlid = (
                 'portal_requests.group_intern_partner_responsible'
-                if expensive_type == 'gratificacion'
+                if expensive_type == 'gratificacion' and not hired_by_aicia
                 else 'portal_requests.group_personnel_purchase_responsible'
             )
             group = request.env.ref(group_xmlid).sudo()
@@ -110,6 +117,8 @@ class PortalHrExpensiveRequestController(Controller):
             'project': project,
             'is_more': is_more,
             'liquidation_amount': liquidation_amount,
+            'hired_by_aicia': hired_by_aicia,
+            'gratification_amount': gratification_amount,
         })
         if expensive_type == 'liquidacion_gastos':
             for ticket_file in ticket_files:
@@ -121,9 +130,6 @@ class PortalHrExpensiveRequestController(Controller):
             expensive.payment_order_attachment_ids = self._create_payment_orders(expensive, payment_order_files)
         else:
             attachments = self._uploaded_files('file')
-            # La gratificación solo admite un documento (el formulario).
-            if expensive_type == 'gratificacion':
-                attachments = attachments[:1]
             inventory_attachment = next(iter(self._uploaded_files('inventory_file')), None)
             ensure_pdf(*attachments, inventory_attachment)
             for attachment in attachments:

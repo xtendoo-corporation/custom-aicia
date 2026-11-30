@@ -40,6 +40,14 @@ class TestExpenseSecondApprover(TransactionCase):
             'portal_requests.group_intern_partner_responsible',
         )
 
+    def test_hired_by_aicia_gratificacion_goes_to_personnel_responsible(self):
+        request = self._make_request('gratificacion')
+        request.hired_by_aicia = True
+        self.assertEqual(
+            request._second_approver_group_xmlid(),
+            'portal_requests.group_personnel_purchase_responsible',
+        )
+
     def test_other_types_go_to_personnel_responsible(self):
         for expense_type in ('bienes_servicios', 'material_inventariable',
                              'liquidacion_gastos'):
