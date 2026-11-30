@@ -112,6 +112,21 @@
                                                     </div>
                                                 </div>
                                             </div>
+                                            <!--ORDEN DE PAGO (compra de bienes o servicios): archivos de cualquier tipo y sin límite-->
+                                            <div class="mb-0 py-2 col-12 s_website_form_field" data-type="binary" data-name="Field"
+                                                 id="payment_order_div" style="display: none;">
+                                                <div class="row s_col_no_resize s_col_no_bgcolor">
+                                                    <label class="col-form-label col-sm-auto s_website_form_label"
+                                                           style="width: 200px" for="goods_payment_order_files">
+                                                        <span class="s_website_form_label_content">Orden de pago</span>
+                                                    </label>
+                                                    <div class="col-sm">
+                                                        <input type="file" class="form-control" name="payment_order_file"
+                                                               id="goods_payment_order_files" multiple="multiple" disabled="disabled"/>
+                                                        <small class="form-text text-muted">Puede adjuntar todos los archivos que necesite (Excel, PDF, imágenes…).</small>
+                                                    </div>
+                                                </div>
+                                            </div>
                                             <!--LIQUIDACIÓN DE GASTOS: total adelantado, tickets y facturas a nombre de AICIA-->
                                             <div class="mb-0 py-2 col-12" id="liquidation_div" style="display: none;">
                                                 <div class="row s_col_no_resize s_col_no_bgcolor mb-3">
@@ -157,8 +172,9 @@
                                                         <span class="s_website_form_label_content">Orden de pago</span>
                                                     </label>
                                                     <div class="col-sm">
-                                                        <input type="file" class="form-control" name="payment_order_file" id="payment_order_file"/>
-                                                        <small class="form-text text-muted">Archivo con la orden de pago (cualquier formato).</small>
+                                                        <input type="file" class="form-control" name="payment_order_file" id="payment_order_file"
+                                                               multiple="multiple"/>
+                                                        <small class="form-text text-muted">Puede adjuntar todos los archivos que necesite (Excel, PDF, imágenes…).</small>
                                                     </div>
                                                 </div>
                                             </div>
@@ -252,6 +268,9 @@
                                             inventory_file_div.style.display = "none";
                                             inventory_file.removeAttribute("required");
                                         }
+                                        var is_goods = expensive_type === "bienes_servicios";
+                                        document.getElementById("payment_order_div").style.display = is_goods ? "block" : "none";
+                                        document.getElementById("goods_payment_order_files").disabled = !is_goods;
                                         var expense_file = document.getElementById("expense_file");
                                         var expense_file_label = document.getElementById("expense_file_label");
                                         var is_liquidation = expensive_type === "liquidacion_gastos";

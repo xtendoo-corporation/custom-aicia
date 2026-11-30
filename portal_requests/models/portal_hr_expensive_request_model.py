@@ -56,7 +56,7 @@ class PortalHrExpensiveRequest(models.Model):
     payment_order_attachment_ids = fields.Many2many(
         'ir.attachment', 'portal_expense_payment_order_attachment_rel',
         'request_id', 'attachment_id', string='Orden de pago', copy=False,
-        help='Archivo con la orden de pago de la liquidación (cualquier formato).')
+        help='Archivos con la orden de pago (liquidación de gastos o compra de bienes y servicios), de cualquier formato.')
     ticket_attachment_ids = fields.Many2many(
         'ir.attachment', string='Gastos (tickets)', compute='_compute_ticket_attachment_ids',
         help='Tickets adjuntos a la liquidación (todo menos facturas a nombre de AICIA y orden de pago).')
@@ -416,6 +416,7 @@ class PortalHrExpensiveRequest(models.Model):
         # The invoice document is the first attachment that is not an inventory list
         attachments = attachments.filtered(
             lambda att: not (att.name or '').startswith('inventario_')
+            and att not in self.payment_order_attachment_ids
         )[:1]
         for attachment in attachments:
             attachment.write({

@@ -34,6 +34,15 @@ class PortalHrExpensiveRequestController(Controller):
             'mimetype': file_storage.content_type or 'application/pdf',
         })
 
+    @classmethod
+    def _create_payment_orders(cls, expensive, file_storages):
+        """Adjuntos de la orden de pago: sin límite de archivos ni de formato."""
+        attachments = request.env['ir.attachment'].sudo()
+        for file_storage in file_storages:
+            attachments |= cls._create_attachment(
+                expensive, file_storage, name="orden_pago_" + file_storage.filename)
+        return attachments
+
     @route('/portal/hr_expensive_request', auth='user', website=True)
     def hr_expensive_request_form(self, **kwargs):
         # Obtener el usuario actual
@@ -68,14 +77,14 @@ class PortalHrExpensiveRequestController(Controller):
         is_more = post.get('is_more')
         liquidation_amount = 0.0
         ticket_files = invoice_files = []
-        payment_order_file = None
+        payment_order_files = []
         if expensive_type == 'liquidacion_gastos':
             liquidation_amount = self._parse_amount(post.get('liquidation_amount'))
             ticket_files = self._uploaded_files('ticket_files')
             invoice_files = self._uploaded_files('invoice_files')
             if liquidation_amount <= 0 or not (ticket_files or invoice_files):
                 return request.redirect('/portal/hr_expensive_request?error=liquidation')
-            payment_order_file = next(iter(self._uploaded_files('payment_order_file')), None)
+            payment_order_files = self._uploaded_files('payment_order_file')
             ensure_pdf(*ticket_files, *invoice_files)
             # En la liquidación el umbral se decide con el total declarado.
             is_more = liquidation_amount > self.DIRECTOR_THRESHOLD
@@ -109,9 +118,7 @@ class PortalHrExpensiveRequestController(Controller):
             for invoice_file in invoice_files:
                 invoice_attachments |= self._create_attachment(expensive, invoice_file)
             expensive.employee_invoice_attachment_ids = invoice_attachments
-            if payment_order_file:
-                expensive.payment_order_attachment_ids = self._create_attachment(
-                    expensive, payment_order_file, name="orden_pago_" + payment_order_file.filename)
+            expensive.payment_order_attachment_ids = self._create_payment_orders(expensive, payment_order_files)
         else:
             attachments = self._uploaded_files('file')
             # La gratificación solo admite un documento (el formulario).
@@ -121,6 +128,10 @@ class PortalHrExpensiveRequestController(Controller):
             ensure_pdf(*attachments, inventory_attachment)
             for attachment in attachments:
                 self._create_attachment(expensive, attachment)
+            if expensive_type == 'bienes_servicios':
+                # Orden de pago: sin límite de archivos ni de formato.
+                expensive.payment_order_attachment_ids = self._create_payment_orders(
+                    expensive, self._uploaded_files('payment_order_file'))
             if inventory_attachment:
                 self._create_attachment(
                     expensive, inventory_attachment, name="inventario_" + inventory_attachment.filename)

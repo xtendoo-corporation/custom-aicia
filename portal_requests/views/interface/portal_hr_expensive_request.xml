@@ -191,6 +191,9 @@
                                 <field name="paid_by_id" invisible="not is_paid"/>
                             </group>
                         </group>
+                        <group string="Orden de pago" invisible="type != 'bienes_servicios' or not payment_order_attachment_ids">
+                            <field name="payment_order_attachment_ids" widget="many2many_binary" readonly="1" nolabel="1"/>
+                        </group>
                         <group string="Documentos" invisible="type != 'liquidacion_gastos'">
                             <group>
                                 <field name="ticket_attachment_ids" widget="many2many_binary" readonly="1"

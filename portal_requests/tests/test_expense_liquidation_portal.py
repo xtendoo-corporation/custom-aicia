@@ -83,7 +83,7 @@ class TestExpenseLiquidationPortal(HttpCase, ExpenseRoutingSetupMixin):
 
     def test_payment_order_field_is_the_last_one(self):
         text = self.url_open('/portal/hr_expensive_request').text
-        self.assertGreater(text.index('name="payment_order_file"'), text.index('name="invoice_files"'))
+        self.assertGreater(text.index('id="payment_order_file"'), text.index('name="invoice_files"'))
         self.assertGreater(text.index('name="invoice_files"'), text.index('name="ticket_files"'))
 
     def test_submit_stores_payment_order_apart_from_tickets_and_invoices(self):
@@ -102,6 +102,33 @@ class TestExpenseLiquidationPortal(HttpCase, ExpenseRoutingSetupMixin):
     def test_payment_order_accepts_any_file_type(self):
         self._submit('80', tickets=['taxi.pdf'], payment_orders=['orden.pdf'])
         self.assertEqual(self._last_request().payment_order_attachment_ids.mapped('name'), ['orden_pago_orden.pdf'])
+
+    def test_goods_request_accepts_unlimited_payment_orders_of_any_type(self):
+        files = [('file', ('factura.pdf', PDF, 'application/pdf'))] + [
+            ('payment_order_file', (name, b'data', mime)) for name, mime in (
+                ('orden1.xlsx', XLSX_MIME), ('orden2.pdf', 'application/pdf'),
+                ('foto.png', 'image/png'), ('notas.txt', 'text/plain'))]
+        response = self.url_open(
+            '/portal/hr_expensive_request/submit',
+            data={
+                'csrf_token': Request.csrf_token(self),
+                'expensive_type': 'bienes_servicios',
+                'user_id': str(self.team_member.id),
+                'company_id': str(self.analytic.id),
+            },
+            files=files, allow_redirects=False)
+        self.assertEqual(response.status_code, 303)
+        request = self._last_request()
+        self.assertEqual(request.type, 'bienes_servicios')
+        self.assertEqual(
+            sorted(request.payment_order_attachment_ids.mapped('name')),
+            ['orden_pago_foto.png', 'orden_pago_notas.txt', 'orden_pago_orden1.xlsx', 'orden_pago_orden2.pdf'])
+
+    def test_liquidation_accepts_several_payment_orders(self):
+        self._submit('80', tickets=['taxi.pdf'], payment_orders=['a.xlsx', 'b.xlsx', 'c.xlsx'])
+        self.assertEqual(
+            sorted(self._last_request().payment_order_attachment_ids.mapped('name')),
+            ['orden_pago_a.xlsx', 'orden_pago_b.xlsx', 'orden_pago_c.xlsx'])
 
     def test_detail_shows_payment_order_badge(self):
         self._submit('120', tickets=['taxi.pdf'], payment_orders=['gastos.xlsx'])
