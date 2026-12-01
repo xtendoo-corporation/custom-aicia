@@ -1,11 +1,46 @@
 from odoo import _, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 CASH_FIELDS = ["cash_available", "cash_receivable", "cash_payable"]
+CASH_STATUS_FIELDS = ["cash_status", "cash_start_date"]
 
 
 class AccountAnalyticAccount(models.Model):
     _inherit = "account.analytic.account"
+
+    cash_status = fields.Selection(
+        [
+            ("unconfigured", "Pendiente de activar"),
+            ("before_start", "Consulta anterior al arranque"),
+            ("active", "Activo"),
+        ],
+        string="Estado del disponible",
+        compute="_compute_cash_status",
+    )
+    cash_start_date = fields.Date(
+        string="Disponible desde",
+        compute="_compute_cash_status",
+    )
+
+    @api.depends(
+        "company_id",
+        "company_id.project_cash_start_date",
+        "company_id.project_cash_receiver_id",
+    )
+    @api.depends_context("company", "allowed_company_ids", "cash_to_date")
+    def _compute_cash_status(self):
+        for account in self:
+            company = account.company_id or self.env.company
+            start, end = (
+                self.env["aicia.project.cash.service"].with_company(company)._dates()
+            )
+            account.cash_start_date = start
+            if not start or not company.project_cash_receiver_id:
+                account.cash_status = "unconfigured"
+            elif end < start:
+                account.cash_status = "before_start"
+            else:
+                account.cash_status = "active"
 
     cash_retention_percentage = fields.Float(
         string="Retención AICIA (%)",
@@ -36,7 +71,7 @@ class AccountAnalyticAccount(models.Model):
 
     @api.model
     def _invalidate_cash_balances(self):
-        self.invalidate_model(CASH_FIELDS)
+        self.invalidate_model(CASH_FIELDS + CASH_STATUS_FIELDS)
         self.env["account.payment"].invalidate_model(["cash_analytic_distribution"])
 
     @api.depends_context("company", "allowed_company_ids", "cash_to_date")
@@ -59,6 +94,17 @@ class AccountAnalyticAccount(models.Model):
 
     def action_cash_detail(self):
         self.ensure_one()
+        if self.cash_status == "unconfigured":
+            raise UserError(
+                _(
+                    "El saldo disponible está pendiente de activar. Configure la fecha "
+                    "de arranque y el proyecto receptor en Ajustes > Disponible AICIA."
+                )
+            )
+        if self.cash_status == "before_start":
+            raise UserError(
+                _("La fecha de consulta es anterior al arranque del saldo disponible.")
+            )
         events = (
             self.env["aicia.project.cash.service"]
             .with_company(self.company_id or self.env.company)

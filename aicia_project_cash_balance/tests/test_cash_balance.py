@@ -679,3 +679,42 @@ class TestProjectCashBalance(TransactionCase):
             }
         )
         self.assertFalse(payment.cash_analytic_distribution)
+
+    def test_paid_invoice_requires_cash_activation(self):
+        invoice = self.invoice()
+        self.pay(invoice)
+        self.env.company.project_cash_start_date = False
+        self.assertEqual(self.project.cash_status, "unconfigured")
+        self.assertFalse(self.project.cash_start_date)
+        with self.assertRaisesRegex(UserError, "pendiente de activar"):
+            self.project.action_cash_detail()
+        self.env.company.project_cash_start_date = self.start
+        self.assertEqual(self.project.cash_status, "active")
+        self.assertEqual(str(self.project.cash_start_date), self.start)
+        self.assertEqual(self.project.cash_available, 900)
+        action = self.project.action_cash_detail()
+        detail = self.env["aicia.project.cash.detail"].search(action["domain"])
+        self.assertEqual(sum(detail.mapped("amount")), 900)
+
+    def test_cash_status_distinguishes_before_start_and_real_zero(self):
+        self.pay(self.invoice())
+        before_start = self.project.with_context(cash_to_date="2025-12-31")
+        self.assertEqual(before_start.cash_status, "before_start")
+        with self.assertRaisesRegex(UserError, "anterior al arranque"):
+            before_start.action_cash_detail()
+        before_payment = self.project.with_context(cash_to_date="2026-01-05")
+        self.assertEqual(before_payment.cash_status, "active")
+        self.assertEqual(before_payment.cash_available, 0)
+        self.assertEqual(self.project.cash_available, 900)
+
+    def test_shared_project_cash_status_uses_current_company(self):
+        self.project.company_id = False
+        self.assertEqual(self.project.cash_status, "active")
+        self.env.company.write(
+            {
+                "project_cash_start_date": False,
+                "project_cash_receiver_id": False,
+            }
+        )
+        self.assertEqual(self.project.cash_status, "unconfigured")
+        self.assertFalse(self.project.cash_start_date)

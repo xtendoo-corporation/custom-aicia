@@ -6,11 +6,21 @@
         <field name="arch" type="xml">
             <xpath expr="//sheet" position="inside">
                 <group string="Disponibilidad por criterio de caja" groups="account.group_account_user">
+                    <field name="cash_status" invisible="True"/>
+                    <div class="alert alert-warning" role="alert" colspan="2" invisible="cash_status != 'unconfigured'">
+                        <strong>Saldo disponible pendiente de activar.</strong>
+                        Configure la fecha de arranque y el proyecto receptor en Ajustes &gt; Disponible AICIA.
+                        Los importes se mostrarán al activar el cálculo.
+                    </div>
+                    <div class="alert alert-info" role="alert" colspan="2" invisible="cash_status != 'before_start'">
+                        La fecha de consulta es anterior al arranque. El saldo disponible aún no se calcula para esa fecha.
+                    </div>
+                    <field name="cash_start_date" invisible="not cash_start_date"/>
                     <field name="cash_retention_percentage"/>
-                    <field name="cash_available"/>
-                    <field name="cash_receivable"/>
-                    <field name="cash_payable"/>
-                    <button name="action_cash_detail" type="object" string="Ver movimientos del disponible" class="oe_link"/>
+                    <field name="cash_available" invisible="cash_status != 'active'"/>
+                    <field name="cash_receivable" invisible="cash_status != 'active'"/>
+                    <field name="cash_payable" invisible="cash_status != 'active'"/>
+                    <button name="action_cash_detail" type="object" string="Ver movimientos del disponible" class="oe_link" invisible="cash_status != 'active'"/>
                 </group>
             </xpath>
         </field>

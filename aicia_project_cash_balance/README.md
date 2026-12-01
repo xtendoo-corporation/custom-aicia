@@ -17,7 +17,10 @@ El disponible se calcula desde cobros y pagos registrados en Odoo, sin modificar
 
 En Ajustes > Disponible AICIA seleccionar la cuenta receptora real y confirmar
 la fecha de arranque. No se asigna un año por defecto. Sin fecha el cálculo
-permanece desactivado; no debe interpretarse un cero como apertura validada.
+permanece desactivado. La ficha del proyecto muestra un aviso «Pendiente de
+activar» y oculta los importes y el detalle mientras falte la configuración.
+También distingue las consultas anteriores al arranque de un saldo activo de
+cero euros. La fecha de arranque se muestra en la ficha una vez configurada.
 
 Contabilidad registra un saldo inicial por proyecto, neto de IVA y de aportaciones
 ya realizadas, con fecha igual al arranque. Las facturas anteriores que sigan
