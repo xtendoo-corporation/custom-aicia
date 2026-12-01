@@ -412,7 +412,7 @@ class TestProjectCashBalance(TransactionCase):
         payment.move_id.line_ids.remove_move_reconcile()
         self.assertEqual(self.amounts(), (0, 900, 0))
 
-    def test_payroll_entry_only_consumes_when_disbursed(self):
+    def _payroll_entry(self):
         journal = self.env["account.journal"].search(
             [
                 ("company_id", "=", self.env.company.id),
@@ -447,8 +447,30 @@ class TestProjectCashBalance(TransactionCase):
             }
         )
         entry.action_post()
+        return entry
+
+    def test_payroll_entry_only_consumes_when_disbursed(self):
+        entry = self._payroll_entry()
         self.assertEqual(self.project.cash_available, 0)
         self.pay(entry, 800)
+        self.assertEqual(self.project.cash_available, -800)
+
+    def test_payroll_payment_without_journal_entry(self):
+        entry = self._payroll_entry()
+        payment = self.env["account.payment"].create(
+            {
+                "journal_id": self.bank.id,
+                "partner_id": self.partner_a.id,
+                "partner_type": "supplier",
+                "payment_type": "outbound",
+                "date": self.day,
+                "amount": 800,
+                "invoice_ids": [Command.set(entry.ids)],
+            }
+        )
+        payment.outstanding_account_id = False
+        payment.action_post()
+        self.assertFalse(payment.move_id)
         self.assertEqual(self.project.cash_available, -800)
 
     def test_direct_bank_entry_and_its_reversal(self):

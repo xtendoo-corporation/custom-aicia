@@ -158,7 +158,7 @@ class TestPortalCash(TransactionCase):
         )
         self.assertEqual(approval_type.count_unapproved, 1)
 
-    def test_employee_reimbursement_retains_pending_until_aicia_pays(self):
+    def _employee_reimbursement(self, no_entry=False):
         vendor = self.env["res.partner"].create({"name": "Cash employee vendor"})
         employee = self.env["hr.employee"].create(
             {
@@ -203,9 +203,31 @@ class TestPortalCash(TransactionCase):
             ],
             limit=1,
         )
-        self.env["account.payment.register"].with_context(
-            active_model="account.move",
-            active_ids=invoice.employee_transfer_move_id.ids,
-        ).create({"journal_id": bank.id})._create_payments()
+        if no_entry:
+            payment = self.env["account.payment"].create(
+                {
+                    "journal_id": bank.id,
+                    "date": fields.Date.today(),
+                    "amount": 100,
+                    "partner_type": "supplier",
+                    "payment_type": "outbound",
+                    "partner_id": vendor.id,
+                    "invoice_ids": [Command.set(invoice.employee_transfer_move_id.ids)],
+                }
+            )
+            payment.outstanding_account_id = False
+            payment.action_post()
+            self.assertFalse(payment.move_id)
+        else:
+            self.env["account.payment.register"].with_context(
+                active_model="account.move",
+                active_ids=invoice.employee_transfer_move_id.ids,
+            ).create({"journal_id": bank.id})._create_payments()
         self.assertEqual(self.project.cash_available, 400)
         self.assertEqual(self.project.cash_payable, 0)
+
+    def test_employee_reimbursement_retains_pending_until_aicia_pays(self):
+        self._employee_reimbursement()
+
+    def test_employee_reimbursement_without_payment_entry(self):
+        self._employee_reimbursement(no_entry=True)

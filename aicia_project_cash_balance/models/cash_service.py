@@ -155,6 +155,21 @@ class ProjectCashService(models.AbstractModel):
                 )
         return result
 
+    def _payment_documents(self, payment):
+        sign = 1 if payment.payment_type == "inbound" else -1
+        for move in payment.invoice_ids.filtered(lambda item: item.state == "posted"):
+            debt = move.line_ids.filtered(
+                lambda line: (
+                    line.partner_id == payment.partner_id
+                    and line.balance * sign > 0
+                    and line.account_id.account_type
+                    in ("asset_receivable", "liability_payable")
+                )
+            )
+            gross = abs(sum(debt.mapped("balance")))
+            if debt and gross:
+                yield move, debt[:1], gross
+
     def _payment_sources(self, payment):
         """Yield source profiles and amounts; never infer cash from a write-off."""
         found = False
@@ -174,19 +189,10 @@ class ProjectCashService(models.AbstractModel):
         # Odoo 19 can register a payment without a journal entry. invoice_ids is
         # then the standard source relation; an outstanding payment still counts.
         if not found and not payment.move_id:
-            invoices = payment.invoice_ids.filtered(
-                lambda move: move.state == "posted" and move.move_type in INVOICE_TYPES
-            )
-            total = sum(abs(move.amount_total_signed) for move in invoices)
+            documents = list(self._payment_documents(payment))
+            total = sum(gross for _move, _debt, gross in documents)
             remaining = abs(payment.amount_company_currency_signed)
-            for invoice in invoices:
-                debt = invoice.line_ids.filtered(
-                    lambda item: (
-                        item.account_id.account_type
-                        in ("asset_receivable", "liability_payable")
-                    )
-                )[:1]
-                gross = abs(invoice.amount_total_signed)
+            for invoice, debt, gross in documents:
                 amount = min(remaining * gross / total, gross) if total else 0
                 if debt and amount:
                     yield invoice, amount, self._profile(debt)
@@ -363,7 +369,9 @@ class ProjectCashService(models.AbstractModel):
             )
             # Allocate a payment covering several invoices by their gross amount.
             for payment in no_entry_payments:
-                total = sum(abs(m.amount_total_signed) for m in payment.invoice_ids)
+                total = sum(
+                    gross for _move, _line, gross in self._payment_documents(payment)
+                )
                 if total:
                     residual -= (
                         abs(payment.amount_company_currency_signed) * gross / total

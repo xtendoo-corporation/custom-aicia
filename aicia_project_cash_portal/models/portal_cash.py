@@ -179,6 +179,21 @@ class ProjectCashService(models.AbstractModel):
                 )
                 for line in debt
             )
+            for payment in transfer.reconciled_payment_ids.filtered(
+                lambda pay: (
+                    not pay.move_id
+                    and pay.state in ("in_process", "paid")
+                    and pay.date <= end
+                )
+            ):
+                total = sum(
+                    amount for _move, _line, amount in self._payment_documents(payment)
+                )
+                if total:
+                    pending -= (
+                        abs(payment.amount_company_currency_signed) * gross / total
+                    )
+            pending = max(pending, 0)
             ratio = pending / gross if gross else 0
             for project_id, amounts in self._invoice_amounts(invoice).items():
                 yield project_id, "cash_payable", amounts["base_amount"] * ratio
