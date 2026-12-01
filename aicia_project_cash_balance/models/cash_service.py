@@ -236,6 +236,14 @@ class ProjectCashService(models.AbstractModel):
                     amount,
                     max(abs(payment.amount_company_currency_signed) - allocated, 0),
                 )
+                if move.move_type in INVOICE_TYPES:
+                    amount = min(
+                        amount,
+                        max(
+                            abs(move.amount_total_signed) - abs(cumulative[move.id]),
+                            0,
+                        ),
+                    )
                 allocated += amount
                 previous = cumulative[move.id]
                 cumulative[move.id] += amount * sign

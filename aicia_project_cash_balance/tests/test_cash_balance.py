@@ -105,6 +105,12 @@ class TestProjectCashBalance(TransactionCase):
         return move
 
     def pay(self, invoice, amount=None, date=None):
+        if amount is None:
+            amount = invoice.amount_residual
+            for payment in invoice.matched_payment_ids.filtered(
+                lambda pay: not pay.move_id and pay.state in ("in_process", "paid")
+            ):
+                amount -= payment.amount
         wizard = (
             self.env["account.payment.register"]
             .with_context(
@@ -115,7 +121,7 @@ class TestProjectCashBalance(TransactionCase):
                 {
                     "journal_id": self.bank.id,
                     "payment_date": date or self.day,
-                    "amount": amount if amount is not None else invoice.amount_residual,
+                    "amount": amount,
                 }
             )
         )
@@ -406,6 +412,15 @@ class TestProjectCashBalance(TransactionCase):
             self.env.company.project_cash_receiver_id = False
 
     def test_unreconcile_removes_invoice_allocation(self):
+        outstanding = self.env["account.account"].create(
+            {
+                "name": "Cash test unreconcile",
+                "code": "CASHUNREC",
+                "account_type": "asset_current",
+                "reconcile": True,
+            }
+        )
+        self.bank.inbound_payment_method_line_ids[:1].payment_account_id = outstanding
         invoice = self.invoice()
         payment = self.pay(invoice)
         self.assertEqual(self.project.cash_available, 900)
