@@ -48,12 +48,6 @@ class TestAnalyticAccountOnchange(TransactionCase):
             self.assertEqual(result["value"][field], 0)
 
     def test_create_using_actual_form_view(self):
-        director = self.env.ref(
-            "portal_requests.group_director_manager",
-            raise_if_not_found=False,
-        )
-        if director:
-            self.env.user.group_ids = [Command.link(director.id)]
         with Form(self.accounts) as form:
             form.name = "Project created through form"
             form.plan_id = self.plan

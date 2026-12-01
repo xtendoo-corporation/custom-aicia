@@ -22,3 +22,4 @@ from . import sign_request_inherit
 from . import account_payment
 from . import sign_send_request_inherit
 from . import account_payment_register
+from . import analytic_account_editability
