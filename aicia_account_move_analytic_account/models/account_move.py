@@ -1,16 +1,11 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 from odoo import api, fields, models
-import logging
-
-_logger = logging.getLogger(__name__)
 
 
 class AccountMove(models.Model):
-    _name = "account.move"
-    _inherit = ["account.move"]
+    _inherit = "account.move"
 
-    # Campo Many2one que relaciona con cuenta analítica
     analytic_distribution = fields.Json()
 
     analytic_precision = fields.Integer(
@@ -31,43 +26,28 @@ class AccountMove(models.Model):
     @api.depends("analytic_distribution")
     def _compute_work_group_id(self):
         for record in self:
-            # if record.analytic_distribution:
-            #     print("analytic_distribution",record.analytic_distribution)
-            #     first_key = next(iter(record.analytic_distribution))
-            #     if first_key:
-            #         account = self.env['account.analytic.account'].browse(int(first_key))
-            #         print("first_key",first_key)
-            #         if account and account.work_group_id:
-            #             work_group = self.env['portal.work.group'].browse(account.work_group_id.id)
-            #             if work_group:
-            #                 record.work_group_id = work_group.id
-            #     else:
-            #         record.work_group_id = False
-            # else:
             record.work_group_id = False
 
     @api.onchange("analytic_distribution")
     def _onchange_analytic_distribution(self):
-        """Actualiza analytic_distribution en todas las líneas del movimiento cuando cambia en la cabecera"""
+        """Aplica la cabecera también a las líneas de factura aún sin guardar."""
         # Solo las líneas de producto: ver AccountMoveLine.create.
-        product_lines = self.line_ids.filtered(lambda line: line.display_type == 'product')
+        product_lines = (self.line_ids | self.invoice_line_ids).filtered(
+            lambda line: line.display_type == "product"
+        )
         for line in product_lines:
             line.analytic_distribution = self.analytic_distribution or False
 
     def write(self, vals):
-        """Override write para propagar cambios de analytic_distribution a las líneas"""
-        res = super(AccountMove, self).write(vals)
+        """Propaga los cambios de cabecera a las líneas persistidas."""
+        res = super().write(vals)
 
         # Si se actualiza analytic_distribution en la cabecera, propagarlo a las líneas
-        if 'analytic_distribution' in vals:
+        if "analytic_distribution" in vals:
             for record in self:
                 if record.line_ids:
                     record.line_ids.filtered(
-                        lambda l: l.display_type == 'product'
-                    ).write({
-                        'analytic_distribution': vals['analytic_distribution']
-                    })
+                        lambda l: l.display_type == "product"
+                    ).write({"analytic_distribution": vals["analytic_distribution"]})
 
         return res
-
-

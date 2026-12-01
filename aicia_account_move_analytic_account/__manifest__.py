@@ -3,7 +3,7 @@
 {
     "name": "AICIA Account Move Analytic Account",
     "summary": """Añade campo de cuenta analítica en facturas""",
-    "version": "19.0.1.0.1",
+    "version": "19.0.1.0.2",
     "description": ("Añade la distribución analítica de cabecera en account.move."),
     "author": "Dani Domínguez, Xtendoo",
     "company": "Xtendoo",
