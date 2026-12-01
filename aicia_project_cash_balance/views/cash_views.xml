@@ -1,0 +1,83 @@
+<odoo>
+    <record id="cash_analytic_form" model="ir.ui.view">
+        <field name="name">analytic.account.cash.form</field>
+        <field name="model">account.analytic.account</field>
+        <field name="inherit_id" ref="analytic.view_account_analytic_account_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Disponibilidad por criterio de caja" groups="account.group_account_user">
+                    <field name="cash_retention_percentage"/>
+                    <field name="cash_available"/>
+                    <field name="cash_receivable"/>
+                    <field name="cash_payable"/>
+                    <button name="action_cash_detail" type="object" string="Ver movimientos del disponible" class="oe_link"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="cash_payment_form" model="ir.ui.view">
+        <field name="name">account.payment.cash.form</field>
+        <field name="model">account.payment</field>
+        <field name="inherit_id" ref="account.view_account_payment_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Disponible del proyecto: anticipo o pago sin factura">
+                    <field name="cash_project_id" readonly="state != 'draft'"/>
+                    <field name="cash_base_amount" invisible="not cash_project_id" readonly="state != 'draft'"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="cash_settings_form" model="ir.ui.view">
+        <field name="name">res.config.settings.cash.form</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app string="Disponible AICIA" name="aicia_project_cash_balance">
+                    <block title="Arranque del saldo disponible">
+                        <setting string="Proyecto receptor de aportaciones e IVA">
+                            <field name="project_cash_receiver_id"/>
+                        </setting>
+                        <setting string="Fecha de arranque" help="Confirme la fecha y registre una apertura por proyecto. Sin fecha no se activa el cálculo.">
+                            <field name="project_cash_start_date"/>
+                        </setting>
+                    </block>
+                </app>
+            </xpath>
+        </field>
+    </record>
+    <record id="cash_adjustment_list" model="ir.ui.view">
+        <field name="name">aicia.project.cash.adjustment.list</field>
+        <field name="model">aicia.project.cash.adjustment</field>
+        <field name="arch" type="xml">
+            <list><field name="date"/><field name="name"/><field name="kind"/><field name="source_id"/><field name="destination_id"/><field name="amount"/><field name="currency_id" column_invisible="True"/><field name="state"/></list>
+        </field>
+    </record>
+    <record id="cash_adjustment_form" model="ir.ui.view">
+        <field name="name">aicia.project.cash.adjustment.form</field>
+        <field name="model">aicia.project.cash.adjustment</field>
+        <field name="arch" type="xml">
+            <form>
+                <header><button name="action_post" type="object" string="Confirmar" class="btn-primary" invisible="state != 'draft'"/><button name="action_draft" type="object" string="Volver a borrador" invisible="state != 'posted'"/><field name="state" widget="statusbar"/></header>
+                <sheet><group readonly="state == 'posted'"><field name="company_id" groups="base.group_multi_company"/><field name="currency_id" invisible="True"/><field name="name"/><field name="date"/><field name="kind"/><field name="source_id" invisible="kind == 'opening'" required="kind == 'transfer'"/><field name="destination_id"/><field name="amount"/></group></sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+    <record id="cash_detail_list" model="ir.ui.view">
+        <field name="name">aicia.project.cash.detail.list</field>
+        <field name="model">aicia.project.cash.detail</field>
+        <field name="arch" type="xml">
+            <list create="False" edit="False" delete="False">
+                <field name="date"/><field name="name"/><field name="project_id"/><field name="payment_id"/><field name="move_id"/><field name="adjustment_id"/><field name="base_amount" sum="Base"/><field name="retention_amount" sum="Aportación"/><field name="tax_amount" sum="IVA"/><field name="amount" sum="Variación disponible"/><field name="currency_id" column_invisible="True"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_cash_adjustments" model="ir.actions.act_window">
+        <field name="name">Aperturas y transferencias de disponible</field>
+        <field name="res_model">aicia.project.cash.adjustment</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_cash_adjustments" name="Aperturas y transferencias de disponible" parent="account.menu_finance" action="action_cash_adjustments" groups="account.group_account_user" sequence="95"/>
+</odoo>
