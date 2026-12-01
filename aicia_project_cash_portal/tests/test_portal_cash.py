@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo import Command, fields
 from odoo.tests import TransactionCase, tagged
 
@@ -88,6 +90,16 @@ class TestPortalCash(TransactionCase):
         arch = expense._get_combined_arch()
         self.assertTrue(arch.xpath("//span[@t-field='expense.project_receivable']"))
         self.assertTrue(arch.xpath("//span[@t-field='expense.project_payable']"))
+
+    def test_expense_template_works_with_older_portal_layout(self):
+        parent = self.env.ref("portal_requests.portal_my_expense_detail")
+        original = etree.fromstring(parent.arch_db.encode())
+        for node in original.xpath("//span[@t-field='expense.project_credit']/../.."):
+            node.getparent().remove(node)
+        parent.arch_db = etree.tostring(original, encoding="unicode")
+        combined = parent._get_combined_arch()
+        self.assertTrue(combined.xpath("//span[@t-field='expense.project_credit']"))
+        self.assertTrue(combined.xpath("//span[@t-field='expense.project_receivable']"))
 
     def test_administrative_and_secretary_visibility_is_preserved(self):
         controller = ProjectCashPortal()
