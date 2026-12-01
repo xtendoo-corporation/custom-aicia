@@ -1,6 +1,6 @@
 {
     'name': 'AICIA Cash Distribution',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'category': 'Accounting/Localisation',
     'summary': 'Distribute income based on cash received (reconciliation)',
     'author': 'Xtendoo',
