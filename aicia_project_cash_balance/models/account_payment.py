@@ -5,6 +5,33 @@ from odoo.exceptions import ValidationError
 class AccountPayment(models.Model):
     _inherit = "account.payment"
 
+    cash_analytic_distribution = fields.Json(
+        string="Reparto automático de la base sin IVA",
+        compute="_compute_cash_analytic_distribution",
+        compute_sudo=True,
+        help="Se obtiene de la factura: el proyecto aporta a AICIA su retención "
+        "sobre ingresos. El IVA se controla aparte y no entra en este reparto.",
+    )
+    analytic_precision = fields.Integer(default=2)
+
+    @api.depends(
+        "state",
+        "amount",
+        "invoice_ids",
+        "move_id",
+        "cash_project_id",
+        "cash_base_amount",
+        "company_id",
+        "payment_type",
+        "partner_type",
+    )
+    def _compute_cash_analytic_distribution(self):
+        for payment in self:
+            service = self.env["aicia.project.cash.service"].with_company(
+                payment.company_id
+            )
+            payment.cash_analytic_distribution = service.payment_distribution(payment)
+
     cash_project_id = fields.Many2one(
         "account.analytic.account",
         string="Proyecto del anticipo / pago directo",

@@ -37,6 +37,7 @@ class AccountAnalyticAccount(models.Model):
     @api.model
     def _invalidate_cash_balances(self):
         self.invalidate_model(CASH_FIELDS)
+        self.env["account.payment"].invalidate_model(["cash_analytic_distribution"])
 
     @api.depends_context("company", "allowed_company_ids", "cash_to_date")
     def _compute_cash_balances(self):

@@ -197,6 +197,53 @@ class ProjectCashService(models.AbstractModel):
                 if debt and amount:
                     yield invoice, amount, self._profile(debt)
 
+    def payment_distribution(self, payment):
+        """Show the cash allocation independently of the opening balance date."""
+        if (
+            payment.state not in ("in_process", "paid")
+            or not self.env.company.project_cash_receiver_id
+        ):
+            return {}
+        amounts = defaultdict(empty_amounts)
+        remaining = abs(payment.amount_company_currency_signed)
+        for _move, amount, profile in self._payment_sources(payment):
+            allocated = min(amount, remaining)
+            merge_amounts(amounts, profile, allocated)
+            remaining -= allocated
+        if payment.cash_project_id and remaining:
+            base = payment.currency_id._convert(
+                payment.cash_base_amount,
+                payment.company_currency_id,
+                payment.company_id,
+                payment.date,
+            )
+            base *= remaining / abs(payment.amount_company_currency_signed)
+            merge_amounts(
+                amounts,
+                self._split_base(
+                    base,
+                    {str(payment.cash_project_id.id): 100},
+                    payment.partner_type == "customer",
+                ),
+            )
+        bases = {
+            project_id: values["base_amount"] + values["retention_amount"]
+            for project_id, values in amounts.items()
+            if values["base_amount"] + values["retention_amount"]
+        }
+        total = sum(bases.values())
+        if not total:
+            return {}
+        distribution = {
+            str(project_id): round(amount / total * 100, 2)
+            for project_id, amount in bases.items()
+        }
+        largest = str(max(bases, key=lambda project_id: abs(bases[project_id])))
+        distribution[largest] = round(
+            distribution[largest] + 100 - sum(distribution.values()), 2
+        )
+        return distribution
+
     def _event(self, profile, amount, date, name, previous=0.0, **source):
         currency = self.env.company.currency_id
         for project_id, values in profile.items():

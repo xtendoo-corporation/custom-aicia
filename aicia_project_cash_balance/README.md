@@ -45,6 +45,19 @@ Las remesas contabilizadas directamente contra banco también se incluyen cuando
 se puede seguir la conciliación hasta el documento con reparto analítico.
 Un pago sin factura, proyecto ni origen trazable no se asigna por suposición.
 
+## Reparto visible del cobro o pago
+
+El pago registrado muestra automáticamente «Reparto automático de la base sin
+IVA», con los nombres de las cuentas y sus porcentajes. Se calcula desde los
+mismos documentos y reglas que el disponible, incluidos pagos parciales,
+devoluciones y excepciones explícitas. El porcentaje de aportación procede de
+«Retención AICIA (%)» del proyecto; la receptora procede de la configuración de
+la compañía. Los pagos a proveedores no generan retención sobre ingresos.
+
+Esta consulta funciona aunque aún no se haya confirmado la fecha de arranque.
+El saldo disponible sigue requiriendo dicha fecha y sus saldos iniciales. El
+reparto es informativo y no duplica apuntes analíticos ni modifica la factura.
+
 ## Consulta y convivencia
 
 El botón «Ver movimientos del disponible» muestra base, aportación, IVA y

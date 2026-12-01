@@ -561,3 +561,121 @@ class TestProjectCashBalance(TransactionCase):
             | liquidity
         ).reconcile()
         self.assertAlmostEqual(self.project.cash_available, 900)
+
+    def test_payment_automatic_distribution_without_start_date(self):
+        invoice = self.invoice()
+        self.env.company.project_cash_start_date = False
+        payment = self.pay(invoice)
+        self.assertEqual(
+            payment.cash_analytic_distribution,
+            {
+                str(self.project.id): 90,
+                str(self.receiver.id): 10,
+            },
+        )
+        self.assertEqual(
+            invoice.invoice_line_ids.analytic_distribution,
+            {
+                str(self.project.id): 100,
+            },
+        )
+
+    def test_payment_partial_distribution_and_rate_change(self):
+        invoice = self.invoice()
+        payment = self.pay(invoice, amount=605)
+        self.assertEqual(
+            payment.cash_analytic_distribution,
+            {
+                str(self.project.id): 90,
+                str(self.receiver.id): 10,
+            },
+        )
+        self.project.cash_retention_percentage = 5
+        self.assertEqual(
+            payment.cash_analytic_distribution,
+            {
+                str(self.project.id): 95,
+                str(self.receiver.id): 5,
+            },
+        )
+
+    def test_payment_explicit_distribution_without_second_retention(self):
+        invoice = self.invoice(
+            distribution={
+                str(self.project.id): 95,
+                str(self.receiver.id): 5,
+            }
+        )
+        payment = self.pay(invoice)
+        self.assertEqual(
+            payment.cash_analytic_distribution,
+            {
+                str(self.project.id): 95,
+                str(self.receiver.id): 5,
+            },
+        )
+
+    def test_supplier_payment_distribution_without_retention(self):
+        payment = self.pay(self.invoice(kind="in_invoice"))
+        self.assertEqual(
+            payment.cash_analytic_distribution,
+            {
+                str(self.project.id): 100,
+            },
+        )
+
+    def test_refund_payment_distribution(self):
+        payment = self.pay(self.invoice(kind="out_refund"))
+        self.assertEqual(
+            payment.cash_analytic_distribution,
+            {
+                str(self.project.id): 90,
+                str(self.receiver.id): 10,
+            },
+        )
+
+    def test_advance_payment_distribution_and_draft(self):
+        payment = self.env["account.payment"].create(
+            {
+                "payment_type": "inbound",
+                "partner_type": "customer",
+                "partner_id": self.partner_a.id,
+                "journal_id": self.bank.id,
+                "amount": 1210,
+                "cash_project_id": self.project.id,
+                "cash_base_amount": 1000,
+                "date": self.day,
+            }
+        )
+        self.assertFalse(payment.cash_analytic_distribution)
+        payment.action_post()
+        self.assertEqual(
+            payment.cash_analytic_distribution,
+            {
+                str(self.project.id): 90,
+                str(self.receiver.id): 10,
+            },
+        )
+
+    def test_payment_distribution_without_source_or_receiver(self):
+        payment = self.env["account.payment"].create(
+            {
+                "payment_type": "inbound",
+                "partner_type": "customer",
+                "partner_id": self.partner_a.id,
+                "journal_id": self.bank.id,
+                "amount": 1210,
+                "date": self.day,
+            }
+        )
+        payment.action_post()
+        self.assertFalse(payment.cash_analytic_distribution)
+        payment.write({"cash_project_id": self.project.id, "cash_base_amount": 0})
+        self.assertFalse(payment.cash_analytic_distribution)
+        self.env.company.write(
+            {
+                "project_cash_start_date": False,
+                "project_cash_receiver_id": False,
+            }
+        )
+        self.assertFalse(payment.cash_analytic_distribution)

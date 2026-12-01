@@ -21,6 +21,10 @@
         <field name="inherit_id" ref="account.view_account_payment_form"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet" position="inside">
+                <group string="Reparto automático del cobro / pago" invisible="state not in ['in_process', 'paid']">
+                    <field name="cash_analytic_distribution" widget="analytic_distribution" readonly="True"/>
+                    <div class="text-muted" colspan="2">Reparto de la base sin IVA. En ingresos se descuenta automáticamente la aportación a AICIA. El IVA queda a cargo de AICIA.</div>
+                </group>
                 <group string="Disponible del proyecto: anticipo o pago sin factura">
                     <field name="cash_project_id" readonly="state != 'draft'"/>
                     <field name="cash_base_amount" invisible="not cash_project_id" readonly="state != 'draft'"/>
