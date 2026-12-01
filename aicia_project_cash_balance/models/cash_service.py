@@ -29,6 +29,12 @@ class ProjectCashService(models.AbstractModel):
             or fields.Date.context_today(self),
         )
 
+    def _date_domain(self, start, end):
+        domain = [("date", "<=", end)]
+        if start:
+            domain.append(("date", ">=", start))
+        return domain
+
     def _project_shares(self, distribution):
         """Combined keys refer to different plans, not to an equal split."""
         plan = self.env.company.project_cash_receiver_id.plan_id
@@ -270,9 +276,8 @@ class ProjectCashService(models.AbstractModel):
             [
                 ("company_id", "=", self.env.company.id),
                 ("state", "in", ("in_process", "paid")),
-                ("date", ">=", start),
-                ("date", "<=", end),
-            ],
+            ]
+            + self._date_domain(start, end),
             order="date, id",
         )
         for payment in payments:
@@ -336,9 +341,8 @@ class ProjectCashService(models.AbstractModel):
                 ("parent_state", "=", "posted"),
                 ("account_id.account_type", "=", "asset_cash"),
                 ("move_id.origin_payment_id", "=", False),
-                ("date", ">=", start),
-                ("date", "<=", end),
             ]
+            + self._date_domain(start, end)
         )
         for line in lines:
             bank_lines = line.move_id.line_ids.filtered(
@@ -364,7 +368,7 @@ class ProjectCashService(models.AbstractModel):
                 _("Solo Contabilidad puede consultar el detalle de caja.")
             )
         start, end = self._dates()
-        if not start or not self.env.company.project_cash_receiver_id or end < start:
+        if not self.env.company.project_cash_receiver_id or (start and end < start):
             return []
         result = list(self._payment_events(start, end))
         result.extend(self._bank_events(start, end))
@@ -372,9 +376,8 @@ class ProjectCashService(models.AbstractModel):
             [
                 ("company_id", "=", self.env.company.id),
                 ("state", "=", "posted"),
-                ("date", ">=", start),
-                ("date", "<=", end),
             ]
+            + self._date_domain(start, end)
         )
         for entry in adjustments:
             amounts = defaultdict(empty_amounts)
@@ -445,7 +448,7 @@ class ProjectCashService(models.AbstractModel):
     def totals(self):
         result = defaultdict(lambda: defaultdict(float))
         start, end = self._dates()
-        if not start or end < start:
+        if not self.env.company.project_cash_receiver_id or (start and end < start):
             return result
         for event in self.events():
             result[event["project_id"]]["cash_available"] += event["amount"]

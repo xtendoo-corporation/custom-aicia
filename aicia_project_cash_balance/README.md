@@ -15,17 +15,23 @@ El disponible se calcula desde cobros y pagos registrados en Odoo, sin modificar
 
 ## Configuración
 
-En Ajustes > Disponible AICIA seleccionar la cuenta receptora real y confirmar
-la fecha de arranque. No se asigna un año por defecto. Sin fecha el cálculo
-permanece desactivado. La ficha del proyecto muestra un aviso «Pendiente de
-activar» y oculta los importes y el detalle mientras falte la configuración.
-También distingue las consultas anteriores al arranque de un saldo activo de
-cero euros. La fecha de arranque se muestra en la ficha una vez configurada.
+En Ajustes > Disponible AICIA seleccionar la cuenta receptora real.
+Sin fecha de arranque ni saldo inicial, se parte de cero y se suman todos los
+cobros y pagos registrados hasta la fecha de consulta. No hace falta crear una
+apertura de cero euros ni configurar una fecha para empezar a calcular.
 
-Contabilidad registra un saldo inicial por proyecto, neto de IVA y de aportaciones
-ya realizadas, con fecha igual al arranque. Las facturas anteriores que sigan
-pendientes afectan al disponible al cobrarse o pagarse después del arranque.
-No volver a incluir estos cobros/pagos pendientes en la apertura.
+La fecha de arranque es opcional: limita los movimientos incluidos cuando se
+quieren incorporar saldos iniciales. En ese caso Contabilidad registra una
+apertura por proyecto, neta de IVA y de aportaciones ya realizadas, con fecha
+igual al arranque. Los cobros y pagos anteriores quedan fuera del cálculo.
+Las facturas anteriores que sigan pendientes afectan al disponible al cobrarse
+o pagarse después del arranque; no volver a incluirlos en la apertura.
+Mantener el corte mientras haya aperturas confirmadas evita sumar también el
+histórico que ya está incluido en esos saldos iniciales.
+
+La ficha muestra un aviso y oculta los importes si falta la cuenta receptora.
+Las consultas anteriores a un arranque explícito también se distinguen de un
+saldo activo de cero euros.
 
 El menú Contabilidad > Aperturas y transferencias de disponible registra apuntes
 de gestión, no asientos del libro mayor. Solo Contabilidad puede crearlos. Las
@@ -57,9 +63,8 @@ devoluciones y excepciones explícitas. El porcentaje de aportación procede de
 «Retención AICIA (%)» del proyecto; la receptora procede de la configuración de
 la compañía. Los pagos a proveedores no generan retención sobre ingresos.
 
-Esta consulta funciona aunque aún no se haya confirmado la fecha de arranque.
-El saldo disponible sigue requiriendo dicha fecha y sus saldos iniciales. El
-reparto es informativo y no duplica apuntes analíticos ni modifica la factura.
+El reparto y el saldo disponible funcionan sin fecha de arranque ni apertura.
+El reparto es informativo y no duplica apuntes analíticos ni modifica la factura.
 
 ## Consulta y convivencia
 

@@ -10,7 +10,7 @@ class AccountAnalyticAccount(models.Model):
 
     cash_status = fields.Selection(
         [
-            ("unconfigured", "Pendiente de activar"),
+            ("unconfigured", "Falta el proyecto receptor AICIA"),
             ("before_start", "Consulta anterior al arranque"),
             ("active", "Activo"),
         ],
@@ -35,9 +35,9 @@ class AccountAnalyticAccount(models.Model):
                 self.env["aicia.project.cash.service"].with_company(company)._dates()
             )
             account.cash_start_date = start
-            if not start or not company.project_cash_receiver_id:
+            if not company.project_cash_receiver_id:
                 account.cash_status = "unconfigured"
-            elif end < start:
+            elif start and end < start:
                 account.cash_status = "before_start"
             else:
                 account.cash_status = "active"
@@ -97,8 +97,8 @@ class AccountAnalyticAccount(models.Model):
         if self.cash_status == "unconfigured":
             raise UserError(
                 _(
-                    "El saldo disponible está pendiente de activar. Configure la fecha "
-                    "de arranque y el proyecto receptor en Ajustes > Disponible AICIA."
+                    "Seleccione el proyecto receptor en Ajustes > Disponible AICIA "
+                    "para calcular el saldo disponible."
                 )
             )
         if self.cash_status == "before_start":

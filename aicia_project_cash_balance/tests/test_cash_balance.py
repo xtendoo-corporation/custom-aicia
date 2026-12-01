@@ -328,10 +328,10 @@ class TestProjectCashBalance(TransactionCase):
         with self.assertRaises(ValidationError), self.cr.savepoint():
             self.project.cash_retention_percentage = 101
 
-    def test_no_default_start_date_and_future_cutoff(self):
+    def test_optional_start_date_and_future_cutoff(self):
         self.env.company.project_cash_start_date = False
         self.pay(self.invoice())
-        self.assertEqual(self.project.cash_available, 0)
+        self.assertEqual(self.project.cash_available, 900)
         self.env.company.project_cash_start_date = self.start
         account = self.project.with_context(cash_to_date="2026-01-09")
         self.assertEqual(account.cash_available, 0)
@@ -488,7 +488,8 @@ class TestProjectCashBalance(TransactionCase):
         self.assertFalse(payment.move_id)
         self.assertEqual(self.project.cash_available, -800)
 
-    def test_direct_bank_entry_and_its_reversal(self):
+    def test_direct_bank_entry_and_its_reversal_without_start_date(self):
+        self.env.company.project_cash_start_date = False
         entry = self.env["account.move"].create(
             {
                 "journal_id": self.bank.id,
@@ -680,14 +681,23 @@ class TestProjectCashBalance(TransactionCase):
         )
         self.assertFalse(payment.cash_analytic_distribution)
 
-    def test_paid_invoice_requires_cash_activation(self):
+    def test_paid_invoice_computes_without_opening_or_start_date(self):
         invoice = self.invoice()
         self.pay(invoice)
         self.env.company.project_cash_start_date = False
-        self.assertEqual(self.project.cash_status, "unconfigured")
+        self.assertEqual(self.project.cash_status, "active")
         self.assertFalse(self.project.cash_start_date)
-        with self.assertRaisesRegex(UserError, "pendiente de activar"):
-            self.project.action_cash_detail()
+        self.assertEqual(self.project.cash_available, 900)
+        action = self.project.action_cash_detail()
+        detail = self.env["aicia.project.cash.detail"].search(action["domain"])
+        self.assertEqual(sum(detail.mapped("amount")), 900)
+        self.assertFalse(
+            self.env["aicia.project.cash.adjustment"].search(
+                [
+                    ("destination_id", "=", self.project.id),
+                ]
+            )
+        )
         self.env.company.project_cash_start_date = self.start
         self.assertEqual(self.project.cash_status, "active")
         self.assertEqual(str(self.project.cash_start_date), self.start)
@@ -718,3 +728,61 @@ class TestProjectCashBalance(TransactionCase):
         )
         self.assertEqual(self.project.cash_status, "unconfigured")
         self.assertFalse(self.project.cash_start_date)
+
+    def test_no_start_date_counts_past_receipts_payments_and_pending(self):
+        self.env.company.project_cash_start_date = False
+        self.pay(self.invoice(date="2025-12-01"), date="2025-12-05")
+        self.pay(
+            self.invoice(kind="in_invoice", base=200, date="2025-12-01"),
+            date="2025-12-06",
+        )
+        self.invoice(base=500)
+        self.invoice(kind="in_invoice", base=100)
+        self.assertEqual(self.amounts(), (700, 450, 100))
+        self.assertEqual(self.receiver.cash_available, 268)
+        self.assertEqual(
+            self.project.with_context(cash_to_date="2025-12-04").cash_available, 0
+        )
+        self.env.company.project_cash_start_date = self.start
+        self.assertEqual(self.amounts(), (0, 450, 100))
+
+    def test_no_start_date_transfer_and_missing_receiver(self):
+        self.env.company.project_cash_start_date = False
+        self.pay(self.invoice())
+        transfer = self.env["aicia.project.cash.adjustment"].create(
+            {
+                "name": "Transfer without opening",
+                "kind": "transfer",
+                "date": self.day,
+                "source_id": self.project.id,
+                "destination_id": self.receiver.id,
+                "amount": 200,
+            }
+        )
+        transfer.action_post()
+        self.assertEqual(self.project.cash_available, 700)
+        self.assertEqual(self.receiver.cash_available, 510)
+        self.env.company.project_cash_receiver_id = False
+        self.assertEqual(self.project.cash_status, "unconfigured")
+        self.assertFalse(self.service.events())
+        self.assertFalse(self.service.totals())
+        with self.assertRaisesRegex(UserError, "proyecto receptor"):
+            self.project.action_cash_detail()
+
+    def test_explicit_opening_needs_cutoff_but_zero_opening_is_not_required(self):
+        self.env.company.project_cash_start_date = False
+        self.assertEqual(self.project.cash_status, "active")
+        self.assertEqual(self.project.cash_available, 0)
+        opening = self.env["aicia.project.cash.adjustment"].create(
+            {
+                "name": "Opening needs a cutoff",
+                "date": self.day,
+                "destination_id": self.project.id,
+                "amount": 500,
+            }
+        )
+        with self.assertRaisesRegex(UserError, "saldo inicial"):
+            opening.action_post()
+        self.env.company.project_cash_start_date = self.day
+        opening.action_post()
+        self.assertEqual(self.project.cash_available, 500)

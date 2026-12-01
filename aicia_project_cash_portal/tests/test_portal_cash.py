@@ -72,6 +72,43 @@ class TestPortalCash(TransactionCase):
         self.assertEqual(expense.project_credit, 0)
         self.assertEqual(expense.group_credit, 0)
 
+    def test_group_and_request_compute_without_start_date(self):
+        self.opening.action_draft()
+        self.env.company.project_cash_start_date = False
+        expense = self.env["portal.hr.expensive.request"].create(
+            {
+                "user_id": self.env.user.id,
+                "type": "gratificacion",
+                "project": self.project.id,
+                "work_group_id": self.group.id,
+            }
+        )
+        self.assertEqual(self.project.cash_status, "active")
+        self.assertEqual(self.project.cash_available, 0)
+        self.assertEqual(self.group.cash_available, 0)
+        self.assertEqual(expense.project_credit, 0)
+        payment = self.env["account.payment"].create(
+            {
+                "journal_id": self.env["account.journal"]
+                .search(
+                    [("company_id", "=", self.env.company.id), ("type", "=", "bank")],
+                    limit=1,
+                )
+                .id,
+                "partner_type": "customer",
+                "payment_type": "inbound",
+                "partner_id": self.env.company.partner_id.id,
+                "amount": 1210,
+                "cash_project_id": self.project.id,
+                "cash_base_amount": 1000,
+            }
+        )
+        payment.action_post()
+        self.assertEqual(self.project.cash_available, 900)
+        self.assertEqual(self.group.cash_available, 900)
+        self.assertEqual(expense.project_credit, 900)
+        self.assertEqual(expense.group_credit, 900)
+
     def test_project_list_has_hidden_financial_columns(self):
         view = self.env.ref("portal_requests.portal_my_projects")
         arch = view._get_combined_arch()

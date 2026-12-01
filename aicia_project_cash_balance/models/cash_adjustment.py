@@ -81,11 +81,18 @@ class ProjectCashAdjustment(models.Model):
     def _check_posting(self):
         for entry in self:
             start = entry.company_id.project_cash_start_date
-            if not start or entry.date < start:
+            if start and entry.date < start:
                 raise UserError(
-                    _("Configure el arranque y revise la fecha del apunte.")
+                    _("La fecha del apunte es anterior al arranque configurado.")
                 )
             if entry.kind == "opening":
+                if not start:
+                    raise UserError(
+                        _(
+                            "Para incorporar un saldo inicial, configure su fecha de "
+                            "arranque. Sin apertura se parte de cero."
+                        )
+                    )
                 if entry.date != start:
                     raise UserError(_("La apertura debe coincidir con el arranque."))
                 duplicate = self.search_count(

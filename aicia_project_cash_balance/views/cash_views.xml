@@ -8,12 +8,14 @@
                 <group string="Disponibilidad por criterio de caja" groups="account.group_account_user">
                     <field name="cash_status" invisible="True"/>
                     <div class="alert alert-warning" role="alert" colspan="2" invisible="cash_status != 'unconfigured'">
-                        <strong>Saldo disponible pendiente de activar.</strong>
-                        Configure la fecha de arranque y el proyecto receptor en Ajustes &gt; Disponible AICIA.
-                        Los importes se mostrarán al activar el cálculo.
+                        <strong>Falta el proyecto receptor AICIA.</strong>
+                        Seleccione la cuenta receptora en Ajustes &gt; Disponible AICIA para calcular el saldo disponible.
                     </div>
                     <div class="alert alert-info" role="alert" colspan="2" invisible="cash_status != 'before_start'">
                         La fecha de consulta es anterior al arranque. El saldo disponible aún no se calcula para esa fecha.
+                    </div>
+                    <div class="text-muted" colspan="2" invisible="cash_status != 'active' or cash_start_date">
+                        Sin saldo inicial: se parte de cero y se acumulan los cobros y pagos registrados.
                     </div>
                     <field name="cash_start_date" invisible="not cash_start_date"/>
                     <field name="cash_retention_percentage"/>
@@ -53,7 +55,7 @@
                         <setting string="Proyecto receptor de aportaciones e IVA">
                             <field name="project_cash_receiver_id"/>
                         </setting>
-                        <setting string="Fecha de arranque" help="Confirme la fecha y registre una apertura por proyecto. Sin fecha no se activa el cálculo.">
+                        <setting string="Fecha de arranque" help="Opcional. Sin fecha ni apertura se parte de cero y se computan todos los cobros y pagos. Para incorporar saldos iniciales, configure la fecha de corte y registre las aperturas.">
                             <field name="project_cash_start_date"/>
                         </setting>
                     </block>

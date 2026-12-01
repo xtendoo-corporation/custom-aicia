@@ -7,7 +7,8 @@ class ResCompany(models.Model):
 
     project_cash_start_date = fields.Date(
         string="Inicio del saldo disponible",
-        help="Sin fecha no se activa el cálculo. No hay un año prefijado.",
+        help="Opcional. Sin fecha se parte de cero y se incluyen todos los cobros "
+        "y pagos registrados. Con fecha se incluyen los movimientos desde el arranque.",
     )
     project_cash_receiver_id = fields.Many2one(
         "account.analytic.account",
