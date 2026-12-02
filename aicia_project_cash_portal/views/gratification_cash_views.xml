@@ -1,0 +1,33 @@
+<?xml version='1.0' encoding='utf-8'?>
+<odoo>
+    <record id="gratification_cash_detail_list" model="ir.ui.view">
+        <field name="name">gratification.cash.detail.list</field>
+        <field name="model">aicia.project.cash.detail</field>
+        <field name="inherit_id" ref="aicia_project_cash_balance.cash_detail_list"/>
+        <field name="arch" type="xml">
+            <field name="amount" position="before">
+                <field name="reserve_amount" sum="Reserva IRPF" optional="show"/>
+            </field>
+        </field>
+    </record>
+    <record id="gratification_cash_detail_form" model="ir.ui.view">
+        <field name="name">gratification.cash.detail.form</field>
+        <field name="model">aicia.project.cash.detail</field>
+        <field name="inherit_id" ref="aicia_project_cash_balance.cash_detail_form"/>
+        <field name="arch" type="xml">
+            <field name="amount" position="before">
+                <field name="reserve_amount"/>
+            </field>
+        </field>
+    </record>
+    <record id="gratification_cash_detail_search" model="ir.ui.view">
+        <field name="name">gratification.cash.detail.search</field>
+        <field name="model">aicia.project.cash.detail</field>
+        <field name="inherit_id" ref="aicia_project_cash_balance.cash_detail_search"/>
+        <field name="arch" type="xml">
+            <filter name="transfers" position="after">
+                <filter name="irpf_reserves" string="Reservas IRPF" domain="[('movement_type', '=', 'irpf_reserve')]"/>
+            </filter>
+        </field>
+    </record>
+</odoo>

@@ -312,7 +312,7 @@ class TestGratificationPayment(TransactionCase, ExpenseRoutingSetupMixin):
         create_invoice.assert_not_called()
         self.assertEqual(expense.status, 'approve')
         self.assertFalse(expense.invoice_created)
-        self.assertTrue(expense.with_user(self.responsible).show_mark_paid_button)
+        self.assertFalse(expense.with_user(self.responsible).show_mark_paid_button)
 
     def test_other_type_approval_still_creates_invoice(self):
         expense = self._create_expense(expense_type='bienes_servicios')
@@ -330,28 +330,22 @@ class TestGratificationPayment(TransactionCase, ExpenseRoutingSetupMixin):
         create_invoice.assert_called_once()
         self.assertEqual(expense.status, 'approve')
 
-    def test_mark_paid_records_payment(self):
+    def test_mark_paid_requires_accounting_entry(self):
         expense = self._create_expense(status='approve')
-        expense.with_user(self.responsible).action_mark_paid()
-        self.assertTrue(expense.is_paid)
-        self.assertEqual(expense.paid_by_id, self.responsible)
-        self.assertTrue(expense.paid_date)
-        self.assertFalse(expense.with_user(self.responsible).show_mark_paid_button)
-
-    def test_mark_paid_twice_raises(self):
-        expense = self._create_expense(status='approve')
-        expense.with_user(self.responsible).action_mark_paid()
-        with self.assertRaises(UserError):
+        with self.assertRaises(AccessError):
             expense.with_user(self.responsible).action_mark_paid()
+        self.assertFalse(expense.is_paid)
+        self.assertFalse(expense.paid_by_id)
+        self.assertFalse(expense.paid_date)
 
     def test_mark_paid_rejects_non_gratification(self):
         expense = self._create_expense(expense_type='bienes_servicios', status='approve')
-        with self.assertRaises(UserError):
+        with self.assertRaises(AccessError):
             expense.with_user(self.responsible).action_mark_paid()
 
     def test_mark_paid_rejects_not_approved_gratification(self):
         expense = self._create_expense(status='approved_by_boss_group')
-        with self.assertRaises(UserError):
+        with self.assertRaises(AccessError):
             expense.with_user(self.responsible).action_mark_paid()
 
     def test_mark_paid_requires_intern_partner_responsible(self):

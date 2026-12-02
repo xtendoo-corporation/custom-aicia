@@ -1,7 +1,7 @@
 {
     "name": "Aicia portal requests",
     "summary": """Aicia portal requests""",
-    "version": "19.0.1.0.16",
+    "version": "19.0.1.0.17",
     "description": """Aicia portal requests""",
     "company": "Xtendoo",
     "website": "http://www.xtendoo.es",
@@ -60,6 +60,7 @@
         'views/interface/account_analytic_line_views.xml',
         'views/interface/etiqueta_categoria_views.xml',
         'views/interface/portal_hr_expensive_request.xml',
+        'views/interface/gratification_accounting.xml',
         'views/interface/account_move_employee_views.xml',
         'views/interface/ir_attachment_views.xml',
         'views/interface/res_users_views.xml',
