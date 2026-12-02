@@ -56,7 +56,8 @@ Seguridad y correcciones
 
 Solo Contabilidad registra el pago. No se puede marcar pagada manualmente una
 solicitud sin su asiento. Un bloqueo de fila y una restricción de unicidad
-impiden dos pagos de la misma solicitud. No se permite modificar el proyecto,
+impiden dos pagos de la misma solicitud. La orden contabilizada no puede
+eliminarse ni perder sus vínculos con el asiento y la reserva. No se permite modificar el proyecto,
 beneficiario o importe de una solicitud ya contabilizada. Al volver el asiento
 a borrador o revertirlo se actualizan el estado y los saldos. Para corregirlo
 se revisa el asiento existente; el asistente no crea otro para la misma orden.

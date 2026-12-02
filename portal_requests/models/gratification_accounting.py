@@ -227,6 +227,13 @@ class GratificationRequest(models.Model):
             "context": {"default_request_id": self.id},
         }
 
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_accounted_gratification(self):
+        if self.gratification_move_id or self.gratification_bill_id:
+            raise UserError(
+                _("No elimine una solicitud con un documento contable asociado.")
+            )
+
     def write(self, values):
         if {
             "gratification_amount",
@@ -242,6 +249,10 @@ class GratificationRequest(models.Model):
             )
         if {"gratification_move_id", "gratification_bill_id"} & values.keys():
             require_accountant(self.env)
+            if any(request.gratification_move_id for request in self):
+                raise UserError(
+                    _("No modifique el vínculo con el asiento de gratificación.")
+                )
         return super().write(values)
 
 
@@ -339,6 +350,14 @@ class AccountMove(models.Model):
         return super()._post(soft=soft)
 
     def write(self, values):
+        if {
+            "gratification_request_id",
+            "gratification_tax_line_id",
+            "gratification_tax_expense_line_id",
+        } & values.keys() and any(move.state == "posted" for move in self):
+            raise UserError(
+                _("No modifique los vínculos de una gratificación registrada.")
+            )
         result = super().write(values)
         if "state" in values:
             originals = self | self.reversed_entry_id
@@ -358,3 +377,21 @@ class AccountMove(models.Model):
                 )
                 request.write({"is_paid": bool(paid)})
         return result
+
+
+class AccountMoveLine(models.Model):
+    _inherit = "account.move.line"
+
+    def write(self, values):
+        if "analytic_distribution" in values:
+            for line in self:
+                if (
+                    line.move_id.state == "posted"
+                    and line.move_id.gratification_request_id
+                    and (values["analytic_distribution"] or {})
+                    != (line.analytic_distribution or {})
+                ):
+                    raise UserError(
+                        _("Vuelva el asiento a borrador antes de cambiar el proyecto.")
+                    )
+        return super().write(values)

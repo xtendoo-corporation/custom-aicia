@@ -195,6 +195,18 @@ class TestGratificationAccounting(TransactionCase):
         )
         with self.assertRaises(UserError):
             request.write({"gratification_amount": 8000})
+        with self.assertRaises(UserError):
+            request.unlink()
+        with self.assertRaises(UserError):
+            request.write({"gratification_move_id": False})
+        with self.assertRaises(UserError):
+            request.gratification_move_id.write({"gratification_request_id": False})
+        with self.assertRaises(UserError):
+            request.gratification_move_id.line_ids.write(
+                {
+                    "analytic_distribution": {str(self.receiver.id): 100},
+                }
+            )
 
     def test_personal_subaccounts_are_reused(self):
         first = self.post()
