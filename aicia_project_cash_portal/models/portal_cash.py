@@ -153,6 +153,7 @@ class ProjectCashService(models.AbstractModel):
                 ("employee_transfer_move_id", "!=", False),
                 ("date", "<=", end),
             ]
+            + self._move_domain()
         )
         for invoice in invoices:
             transfer = invoice.employee_transfer_move_id

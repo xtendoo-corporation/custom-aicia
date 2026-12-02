@@ -841,3 +841,43 @@ class TestProjectCashBalance(TransactionCase):
             action["domain"], ["movement_type"], ["amount:sum"]
         )
         self.assertEqual(dict(grouped), {"receipt": 1100, "payment": -1100})
+
+    def test_scoped_cash_matches_global_and_skips_unrelated_invoices(self):
+        from unittest.mock import patch
+
+        invoice = self.invoice()
+        self.pay(invoice, 605)
+        other = self.project.copy({"name": "Unrelated cash project"})
+        unrelated = self.invoice(distribution={str(other.id): 100})
+        self.pay(unrelated)
+        expected = dict(self.service.totals()[self.project.id])
+        scoped = self.service.for_projects(self.project.ids)
+        visited = []
+        original = type(scoped)._profile
+
+        def tracked_profile(service, line, seen=None):
+            visited.append(line.move_id.id)
+            return original(service, line, seen)
+
+        with patch.object(type(scoped), "_profile", tracked_profile):
+            actual = dict(scoped.totals()[self.project.id])
+        self.assertEqual(actual, expected)
+        self.assertNotIn(unrelated.id, visited)
+        self.assertIn(invoice.id, visited)
+        self.pay(invoice, 605)
+        self.assertEqual(self.project.cash_available, 900)
+        self.assertEqual(self.project.cash_receivable, 0)
+        self.assertEqual(
+            dict(
+                self.service.for_projects(self.receiver.ids).totals()[self.receiver.id]
+            ),
+            dict(self.service.totals()[self.receiver.id]),
+        )
+
+    def test_empty_project_scope_does_not_read_cash_history(self):
+        self.pay(self.invoice())
+        other = self.project.copy({"name": "Empty cash project"})
+        scoped = self.service.for_projects(other.ids)
+        self.assertFalse(scoped.env.context["cash_scope_move_ids"])
+        self.assertFalse(scoped.events())
+        self.assertEqual(other.cash_available, 0)

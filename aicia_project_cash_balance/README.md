@@ -93,3 +93,12 @@ odoo -d BASE_PRUEBAS -u aicia_project_cash_balance,aicia_project_cash_portal \
   --test-tags /aicia_project_cash_balance,/aicia_project_cash_portal \
   --stop-after-init --workers=0 --max-cron-threads=0
 ```
+
+## Rendimiento
+
+La consulta de un proyecto limita el cálculo a sus documentos y recorre las
+conciliaciones que los conectan con cobros, pagos o traspasos de deuda. Incluye
+también anticipos asignados directamente al proyecto y pagos sin asiento. No
+se guarda un saldo en caché: los cambios contables se reflejan al consultar.
+La cuenta central receptora AICIA conserva el cálculo global, porque recibe
+aportaciones e IVA procedentes de todos los proyectos.

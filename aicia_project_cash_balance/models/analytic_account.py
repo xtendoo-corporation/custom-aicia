@@ -79,10 +79,13 @@ class AccountAnalyticAccount(models.Model):
         for company, accounts in self.grouped("company_id").items():
             company = company or self.env.company
             totals = (
-                self.env["aicia.project.cash.service"].with_company(company).totals()
+                self.env["aicia.project.cash.service"]
+                .with_company(company)
+                .for_projects(accounts._origin.ids)
+                .totals()
             )
             for account in accounts:
-                values = totals.get(account.id, {})
+                values = totals.get(account._origin.id, {})
                 for field in CASH_FIELDS:
                     account[field] = values.get(field, 0.0)
 
@@ -108,6 +111,7 @@ class AccountAnalyticAccount(models.Model):
         events = (
             self.env["aicia.project.cash.service"]
             .with_company(self.company_id or self.env.company)
+            .for_projects(self.ids)
             .events()
         )
         lines = [event for event in events if event["project_id"] == self.id]

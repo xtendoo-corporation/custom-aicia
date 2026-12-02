@@ -1,6 +1,6 @@
 {
     "name": "AICIA Project Cash Balance",
-    "version": "19.0.1.0.6",
+    "version": "19.0.1.0.7",
     "summary": "Disponibilidad por proyecto y pendientes sin IVA",
     "description": "Saldo disponible por caja, apertura y transferencias de proyectos.",
     "license": "AGPL-3",

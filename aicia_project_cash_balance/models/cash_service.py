@@ -22,6 +22,77 @@ class ProjectCashService(models.AbstractModel):
     _name = "aicia.project.cash.service"
     _description = "Cálculo de caja por proyecto desde sus documentos de origen"
 
+    def for_projects(self, project_ids):
+        """Follow only documents connected to the requested analytic accounts."""
+        projects = set(project_ids)
+        receiver = self.env.company.project_cash_receiver_id
+        if receiver.id in projects:
+            # The central account receives implicit retention and VAT from all projects.
+            context = dict(self.env.context)
+            context.pop("cash_scope_project_ids", None)
+            context.pop("cash_scope_move_ids", None)
+            return self.with_context(context)
+        moves = self.env["account.move.line"]._read_group(
+            [
+                ("company_id", "=", self.env.company.id),
+                ("parent_state", "=", "posted"),
+                ("analytic_distribution", "in", list(projects)),
+            ],
+            ["move_id"],
+        )
+        move_ids = {move.id for (move,) in moves}
+        frontier = set(move_ids)
+        first = True
+        while frontier or first:
+            partials = (
+                self.env["account.partial.reconcile"].search(
+                    [
+                        "|",
+                        ("debit_move_id.move_id", "in", list(frontier)),
+                        ("credit_move_id.move_id", "in", list(frontier)),
+                    ]
+                )
+                if frontier
+                else self.env["account.partial.reconcile"]
+            )
+            linked = set(
+                (partials.debit_move_id.move_id | partials.credit_move_id.move_id).ids
+            )
+            domain = [
+                "|",
+                ("move_id", "in", list(frontier)),
+                ("invoice_ids", "in", list(frontier)),
+            ]
+            if first:
+                domain = ["|", ("cash_project_id", "in", list(projects))] + domain
+            payments = self.env["account.payment"].search(
+                [("company_id", "=", self.env.company.id)] + domain
+            )
+            linked.update((payments.move_id | payments.invoice_ids).ids)
+            frontier = linked - move_ids
+            move_ids.update(frontier)
+            first = False
+        return self.with_context(
+            cash_scope_project_ids=tuple(sorted(projects)),
+            cash_scope_move_ids=tuple(sorted(move_ids)),
+        )
+
+    def _move_domain(self, field="id"):
+        if "cash_scope_move_ids" not in self.env.context:
+            return []
+        return [(field, "in", self.env.context["cash_scope_move_ids"])]
+
+    def _payment_domain(self):
+        if "cash_scope_project_ids" not in self.env.context:
+            return []
+        return [
+            "|",
+            "|",
+            ("cash_project_id", "in", self.env.context["cash_scope_project_ids"]),
+            ("move_id", "in", self.env.context["cash_scope_move_ids"]),
+            ("invoice_ids", "in", self.env.context["cash_scope_move_ids"]),
+        ]
+
     def _dates(self):
         return (
             self.env.company.project_cash_start_date,
@@ -277,7 +348,8 @@ class ProjectCashService(models.AbstractModel):
                 ("company_id", "=", self.env.company.id),
                 ("state", "in", ("in_process", "paid")),
             ]
-            + self._date_domain(start, end),
+            + self._date_domain(start, end)
+            + self._payment_domain(),
             order="date, id",
         )
         for payment in payments:
@@ -343,6 +415,7 @@ class ProjectCashService(models.AbstractModel):
                 ("move_id.origin_payment_id", "=", False),
             ]
             + self._date_domain(start, end)
+            + self._move_domain("move_id")
         )
         for line in lines:
             bank_lines = line.move_id.line_ids.filtered(
@@ -379,6 +452,14 @@ class ProjectCashService(models.AbstractModel):
             ]
             + self._date_domain(start, end)
         )
+        if "cash_scope_project_ids" in self.env.context:
+            projects = self.env.context["cash_scope_project_ids"]
+            adjustments = adjustments.filtered(
+                lambda entry: (
+                    entry.source_id.id in projects
+                    or entry.destination_id.id in projects
+                )
+            )
         for entry in adjustments:
             amounts = defaultdict(empty_amounts)
             amounts[entry.destination_id.id]["base_amount"] = entry.amount
@@ -404,6 +485,7 @@ class ProjectCashService(models.AbstractModel):
                 ("move_type", "in", INVOICE_TYPES),
                 ("date", "<=", end),
             ]
+            + self._move_domain()
         )
         for invoice in invoices:
             debt = invoice.line_ids.filtered(
