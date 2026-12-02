@@ -4,6 +4,14 @@
         <field name="model">account.analytic.account</field>
         <field name="inherit_id" ref="analytic.view_account_analytic_account_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']/button[1]" position="before">
+                <button name="action_cash_detail" type="object" class="oe_stat_button" icon="fa-money" groups="account.group_account_user" invisible="cash_status != 'active' or not id">
+                    <div class="o_form_field o_stat_info">
+                        <span class="o_stat_text">Saldo disponible</span>
+                        <span class="o_stat_value"><field name="cash_available" widget="monetary"/></span>
+                    </div>
+                </button>
+            </xpath>
             <xpath expr="//sheet" position="inside">
                 <group string="Disponibilidad por criterio de caja" groups="account.group_account_user">
                     <field name="cash_status" invisible="True"/>
@@ -22,7 +30,6 @@
                     <field name="cash_available" invisible="cash_status != 'active'"/>
                     <field name="cash_receivable" invisible="cash_status != 'active'"/>
                     <field name="cash_payable" invisible="cash_status != 'active'"/>
-                    <button name="action_cash_detail" type="object" string="Ver movimientos del disponible" class="oe_link" invisible="cash_status != 'active'"/>
                 </group>
             </xpath>
         </field>
@@ -85,9 +92,55 @@
         <field name="name">aicia.project.cash.detail.list</field>
         <field name="model">aicia.project.cash.detail</field>
         <field name="arch" type="xml">
-            <list create="False" edit="False" delete="False">
-                <field name="date"/><field name="name"/><field name="project_id"/><field name="payment_id"/><field name="move_id"/><field name="adjustment_id"/><field name="base_amount" sum="Base"/><field name="retention_amount" sum="Aportación"/><field name="tax_amount" sum="IVA"/><field name="amount" sum="Variación disponible"/><field name="currency_id" column_invisible="True"/>
+            <list create="False" edit="False" delete="False" default_order="date desc, id desc">
+                <field name="date"/>
+                <field name="movement_type" widget="badge" decoration-success="movement_type == 'receipt'" decoration-danger="movement_type == 'payment'"/>
+                <field name="payment_id"/>
+                <field name="move_id"/>
+                <field name="journal_id" optional="show"/>
+                <field name="base_amount" sum="Base sin IVA"/>
+                <field name="retention_amount" sum="Aportación AICIA"/>
+                <field name="tax_amount" sum="IVA AICIA" optional="show"/>
+                <field name="amount" sum="Variación disponible" decoration-success="amount &gt; 0" decoration-danger="amount &lt; 0"/>
+                <field name="project_id" optional="hide"/>
+                <field name="name" optional="hide"/>
+                <field name="adjustment_id" optional="hide"/>
+                <field name="currency_id" column_invisible="True"/>
             </list>
+        </field>
+    </record>
+    <record id="cash_detail_form" model="ir.ui.view">
+        <field name="name">aicia.project.cash.detail.form</field>
+        <field name="model">aicia.project.cash.detail</field>
+        <field name="arch" type="xml">
+            <form create="False" edit="False" delete="False" string="Movimiento del disponible">
+                <sheet>
+                    <group>
+                        <group><field name="date"/><field name="movement_type"/><field name="project_id"/><field name="journal_id"/></group>
+                        <group string="Documentos de origen"><field name="payment_id"/><field name="move_id"/><field name="adjustment_id" invisible="not adjustment_id"/><field name="name"/></group>
+                    </group>
+                    <group string="Desglose del disponible">
+                        <field name="currency_id" invisible="True"/>
+                        <field name="base_amount"/><field name="retention_amount"/><field name="tax_amount"/><field name="amount"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="cash_detail_search" model="ir.ui.view">
+        <field name="name">aicia.project.cash.detail.search</field>
+        <field name="model">aicia.project.cash.detail</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="payment_id"/><field name="move_id"/><field name="name"/>
+                <filter name="receipts" string="Cobros" domain="[('movement_type', '=', 'receipt')]"/>
+                <filter name="payments" string="Pagos" domain="[('movement_type', '=', 'payment')]"/>
+                <filter name="openings" string="Saldos iniciales" domain="[('movement_type', '=', 'opening')]"/>
+                <filter name="transfers" string="Transferencias" domain="[('movement_type', '=', 'transfer')]"/>
+                <separator/>
+                <filter name="date" string="Fecha" date="date"/>
+                <group><filter name="by_type" string="Tipo" context="{'group_by': 'movement_type'}"/><filter name="by_journal" string="Diario" context="{'group_by': 'journal_id'}"/></group>
+            </search>
         </field>
     </record>
     <record id="action_cash_adjustments" model="ir.actions.act_window">

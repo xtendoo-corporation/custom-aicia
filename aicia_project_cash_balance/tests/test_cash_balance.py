@@ -288,6 +288,11 @@ class TestProjectCashBalance(TransactionCase):
         transfer.action_post()
         self.assertEqual(self.project.cash_available, 300)
         self.assertEqual(self.receiver.cash_available, 200)
+        action = self.project.action_cash_detail()
+        detail = self.env["aicia.project.cash.detail"].search(action["domain"])
+        self.assertEqual(set(detail.mapped("movement_type")), {"opening", "transfer"})
+        self.assertFalse(detail.mapped("journal_id"))
+        self.assertEqual(sum(detail.mapped("amount")), 300)
         with self.assertRaises(UserError):
             opening.write({"amount": 700})
         with self.assertRaises(UserError):
@@ -517,6 +522,12 @@ class TestProjectCashBalance(TransactionCase):
         )
         entry.action_post()
         self.assertEqual(self.project.cash_available, -200)
+        action = self.project.action_cash_detail()
+        detail = self.env["aicia.project.cash.detail"].search(action["domain"])
+        self.assertEqual(detail.movement_type, "payment")
+        self.assertFalse(detail.payment_id)
+        self.assertEqual(detail.move_id, entry)
+        self.assertEqual(detail.journal_id, self.bank)
         entry.button_draft()
         self.assertEqual(self.project.cash_available, 0)
 
@@ -786,3 +797,47 @@ class TestProjectCashBalance(TransactionCase):
         self.env.company.project_cash_start_date = self.day
         opening.action_post()
         self.assertEqual(self.project.cash_available, 500)
+
+    def test_cash_smart_button_is_monetary_and_replaces_lower_link(self):
+        view = self.env.ref("analytic.view_account_analytic_account_form")
+        arch = view._get_combined_arch()
+        buttons = arch.xpath("//button[@name='action_cash_detail']")
+        self.assertEqual(len(buttons), 1)
+        button = buttons[0]
+        self.assertEqual(button.getparent().get("name"), "button_box")
+        self.assertIn("oe_stat_button", button.get("class"))
+        self.assertEqual(
+            button.xpath(".//field[@name='cash_available']/@widget"), ["monetary"]
+        )
+        self.assertIn("not id", button.get("invisible"))
+
+    def test_cash_detail_distinguishes_receipts_payments_and_refunds(self):
+        expected = {}
+        for kind, base, movement_type in [
+            ("out_invoice", 1000, "receipt"),
+            ("in_invoice", 200, "payment"),
+            ("out_refund", 1000, "payment"),
+            ("in_refund", 200, "receipt"),
+        ]:
+            invoice = self.invoice(kind=kind, base=base)
+            payment = self.pay(invoice)
+            expected[payment.id] = (invoice.id, movement_type)
+        action = self.project.action_cash_detail()
+        self.assertEqual(action["view_mode"], "list,form")
+        detail = self.env["aicia.project.cash.detail"].search(action["domain"])
+        self.assertEqual(len(detail), 4)
+        for line in detail:
+            self.assertEqual(
+                (line.move_id.id, line.movement_type), expected[line.payment_id.id]
+            )
+            self.assertEqual(line.journal_id, self.bank)
+        self.assertEqual(sum(detail.mapped("amount")), self.project.cash_available)
+        for movement_type in ("receipt", "payment"):
+            filtered = self.env["aicia.project.cash.detail"].search(
+                action["domain"] + [("movement_type", "=", movement_type)]
+            )
+            self.assertEqual(len(filtered), 2)
+        grouped = self.env["aicia.project.cash.detail"]._read_group(
+            action["domain"], ["movement_type"], ["amount:sum"]
+        )
+        self.assertEqual(dict(grouped), {"receipt": 1100, "payment": -1100})

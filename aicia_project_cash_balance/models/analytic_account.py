@@ -114,10 +114,10 @@ class AccountAnalyticAccount(models.Model):
         # Snapshot of sources; no second ledger and no duplicate cash entries.
         detail = self.env["aicia.project.cash.detail"].create(lines)
         return {
-            "name": _("Movimientos del disponible"),
+            "name": _("Cobros y pagos: %s", self.name),
             "type": "ir.actions.act_window",
             "res_model": "aicia.project.cash.detail",
-            "view_mode": "list",
+            "view_mode": "list,form",
             "domain": [("id", "in", detail.ids)],
         }
 
@@ -132,10 +132,72 @@ class ProjectCashDetail(models.TransientModel):
     name = fields.Char(readonly=True)
     company_id = fields.Many2one("res.company", readonly=True)
     currency_id = fields.Many2one(related="company_id.currency_id")
-    payment_id = fields.Many2one("account.payment", readonly=True)
-    move_id = fields.Many2one("account.move", readonly=True)
+    payment_id = fields.Many2one(
+        "account.payment",
+        string="Cobro / pago",
+        readonly=True,
+        help="Pago registrado; permite consultar su asiento bancario.",
+    )
+    move_id = fields.Many2one(
+        "account.move",
+        string="Factura / asiento origen",
+        readonly=True,
+    )
     adjustment_id = fields.Many2one("aicia.project.cash.adjustment", readonly=True)
-    base_amount = fields.Monetary(string="Base", readonly=True)
+    movement_type = fields.Selection(
+        [
+            ("receipt", "Cobro"),
+            ("payment", "Pago"),
+            ("opening", "Saldo inicial"),
+            ("transfer", "Transferencia"),
+        ],
+        string="Tipo",
+        compute="_compute_source_info",
+        store=True,
+    )
+    journal_id = fields.Many2one(
+        "account.journal",
+        string="Diario",
+        compute="_compute_source_info",
+        store=True,
+    )
+    base_amount = fields.Monetary(string="Base sin IVA", readonly=True)
     retention_amount = fields.Monetary(string="Aportación AICIA", readonly=True)
     tax_amount = fields.Monetary(string="Fondo IVA AICIA", readonly=True)
-    amount = fields.Monetary(string="Variación disponible", readonly=True)
+    amount = fields.Monetary(
+        string="Variación disponible",
+        readonly=True,
+        help="Base más aportación AICIA e IVA asignados a esta cuenta. "
+        "Los importes positivos suman disponible y los negativos lo reducen.",
+    )
+
+    @api.depends(
+        "payment_id.payment_type",
+        "payment_id.journal_id",
+        "move_id.journal_id",
+        "move_id.line_ids.balance",
+        "move_id.line_ids.account_id.account_type",
+        "adjustment_id.kind",
+        "amount",
+    )
+    def _compute_source_info(self):
+        for detail in self:
+            detail.journal_id = (
+                detail.payment_id.journal_id or detail.move_id.journal_id
+            )
+            if detail.adjustment_id:
+                detail.movement_type = detail.adjustment_id.kind
+            elif detail.payment_id:
+                detail.movement_type = (
+                    "receipt"
+                    if detail.payment_id.payment_type == "inbound"
+                    else "payment"
+                )
+            else:
+                bank_lines = detail.move_id.line_ids.filtered(
+                    lambda line: line.account_id.account_type == "asset_cash"
+                )
+                direction = (
+                    sum(bank_lines.mapped("balance")) if bank_lines else detail.amount
+                )
+                detail.movement_type = "receipt" if direction >= 0 else "payment"

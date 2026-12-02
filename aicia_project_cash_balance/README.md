@@ -68,8 +68,12 @@ El reparto es informativo y no duplica apuntes analíticos ni modifica la factur
 
 ## Consulta y convivencia
 
-El botón «Ver movimientos del disponible» muestra base, aportación, IVA y
-documentos de origen. El contexto `cash_to_date` permite consultar una fecha de
+El smart button «Saldo disponible» de la cabecera muestra el importe disponible
+y abre los cobros y pagos del proyecto. Cada fila distingue el tipo, el pago,
+la factura o asiento de origen, el diario y la base y aportación asignadas.
+El IVA y los apuntes de apertura o transferencia también se pueden consultar.
+Las filas se pueden abrir para ver su desglose y navegar a los documentos.
+Los filtros permiten separar cobros, pagos, aperturas y transferencias. El contexto `cash_to_date` permite consultar una fecha de
 corte. Los importes se expresan en moneda de la compañía.
 
 El módulo no necesita `aicia_account_cash_distribution`. Si está instalado,
