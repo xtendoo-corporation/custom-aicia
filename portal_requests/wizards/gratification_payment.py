@@ -17,7 +17,12 @@ class GratificationPayment(models.TransientModel):
     journal_id = fields.Many2one(
         "account.journal", required=True, domain="[('type', 'in', ('bank', 'cash'))]"
     )
-    amount = fields.Monetary(related="request_id.gratification_amount", string="Bruto")
+    beneficiary = fields.Char(
+        related="request_id.gratification_beneficiary", string="Beneficiario"
+    )
+    amount = fields.Monetary(
+        related="request_id.gratification_amount", string="Importe de la gratificación"
+    )
     withholding = fields.Monetary(
         compute="_compute_amounts", string="IRPF reservado (15 %)"
     )
@@ -72,34 +77,35 @@ class GratificationPayment(models.TransientModel):
                     "en Ajustes > Gratificaciones PDI."
                 )
             )
-        net_account, tax_expense = (
-            request.gratification_partner_id._gratification_accounts(company)
+        net_account, tax_expense = request._gratification_expense_accounts(
+            company, create=True
         )
         distribution = {str(request.project.id): 100}
         partner = request.gratification_partner_id
+        beneficiary = request._gratification_beneficiary_name()
         lines = [
             {
-                "name": _("Gratificación neta: %s", partner.name),
+                "name": _("Gratificación neta: %s", beneficiary),
                 "account_id": net_account.id,
                 "debit": self.net,
                 "partner_id": partner.id,
                 "analytic_distribution": distribution,
             },
             {
-                "name": _("IRPF gratificación: %s", partner.name),
+                "name": _("IRPF gratificación: %s", beneficiary),
                 "account_id": tax_expense.id,
                 "debit": self.withholding,
                 "partner_id": partner.id,
                 "analytic_distribution": distribution,
             },
             {
-                "name": _("Transferencia: %s", partner.name),
+                "name": _("Transferencia: %s", beneficiary),
                 "account_id": bank.id,
                 "credit": self.net,
                 "partner_id": partner.id,
             },
             {
-                "name": _("IRPF pendiente: %s", partner.name),
+                "name": _("IRPF pendiente: %s", beneficiary),
                 "account_id": liability.id,
                 "credit": self.withholding,
             },

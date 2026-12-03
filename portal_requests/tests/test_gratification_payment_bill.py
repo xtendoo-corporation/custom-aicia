@@ -27,6 +27,7 @@ class TestGratificationPaymentWizard(TransactionCase):
                 "status": "approve",
                 "type": "gratificacion",
                 "gratification_partner_id": self.partner.id,
+                "gratification_beneficiary": "Beneficiario de la solicitud",
                 "gratification_amount": 100.03,
             }
         )
@@ -53,8 +54,9 @@ class TestGratificationPaymentWizard(TransactionCase):
         self.assertEqual(wizard.withholding, 15.0)
         self.assertEqual(wizard.net, 85.03)
 
-    def test_missing_partner_and_nonpositive_gross_are_rejected(self):
+    def test_missing_beneficiary_and_nonpositive_gross_are_rejected(self):
         self.request.gratification_partner_id = False
+        self.request.gratification_beneficiary = "   "
         with self.assertRaises(UserError):
             self.request.action_pay_gratification()
         self.request.gratification_partner_id = self.partner
@@ -91,3 +93,95 @@ class TestGratificationPaymentWizard(TransactionCase):
         other.gratification_net_account_id = accounts[0]
         with self.assertRaises(UserError):
             other._gratification_accounts(self.env.company)
+
+    def _payment_wizard(self):
+        company = self.env.company
+        accounts = self.env["account.account"].with_company(company)
+        liability = accounts.create(
+            {
+                "name": "Test gratification withholding",
+                "code": accounts._search_new_account_code("475900001"),
+                "account_type": "liability_current",
+                "reconcile": True,
+                "company_ids": [(6, 0, company.ids)],
+            }
+        )
+        company.gratification_withholding_account_id = liability
+        return self.env["portal.gratification.payment"].create(
+            {
+                "request_id": self.request.id,
+                "journal_id": self.bank.id,
+            }
+        )
+
+    def test_named_beneficiary_opens_payment_without_contact(self):
+        self.request.gratification_partner_id = False
+        self.request.gratification_amount = 1500.0
+        before = self.env["res.partner"].search_count([])
+        action = self.request.action_pay_gratification()
+        wizard = self._payment_wizard()
+        self.assertEqual(action["res_model"], "portal.gratification.payment")
+        self.assertEqual(wizard.beneficiary, self.request.gratification_beneficiary)
+        self.assertEqual(wizard.amount, 1500.0)
+        self.assertEqual(wizard.withholding, 225.0)
+        self.assertEqual(wizard.net, 1275.0)
+        self.assertEqual(self.env["res.partner"].search_count([]), before)
+
+    def test_post_payment_without_contact_uses_declared_amount_and_name(self):
+        self.request.gratification_partner_id = False
+        self.request.gratification_amount = 1500.0
+        before = self.env["res.partner"].search_count([])
+        action = self._payment_wizard().action_post()
+        move = self.env["account.move"].browse(action["res_id"])
+        self.assertEqual(move.state, "posted")
+        self.assertEqual(move.move_type, "entry")
+        self.assertEqual(self.request.gratification_move_id, move)
+        self.assertFalse(move.line_ids.partner_id)
+        self.assertTrue(
+            all(
+                self.request.gratification_beneficiary in line.name
+                for line in move.line_ids
+            )
+        )
+        expenses = move.line_ids.filtered(lambda line: line.debit > 0)
+        self.assertEqual(sum(expenses.mapped("debit")), 1500.0)
+        self.assertEqual(move.gratification_tax_line_id.credit, 225.0)
+        self.assertEqual(move.gratification_tax_expense_line_id.debit, 225.0)
+        bank = move.line_ids.filtered(
+            lambda line: line.account_id == self.bank.default_account_id
+        )
+        self.assertEqual(bank.credit, 1275.0)
+        self.assertTrue(
+            all(
+                line.analytic_distribution == {str(self.project.id): 100}
+                for line in expenses
+            )
+        )
+        self.assertTrue(self.request.is_paid)
+        self.assertEqual(self.request.gratification_pending_amount, 0.0)
+        self.assertFalse(self.request.gratification_bill_id)
+        self.assertEqual(self.env["res.partner"].search_count([]), before)
+        with self.assertRaises(UserError):
+            self.request.action_pay_gratification()
+        with self.assertRaises(UserError):
+            self.request.gratification_beneficiary = "Otra persona"
+
+    def test_post_payment_with_optional_contact_preserves_existing_accounts(self):
+        wizard = self._payment_wizard()
+        wizard.action_post()
+        move = self.request.gratification_move_id
+        self.assertEqual(move.state, "posted")
+        self.assertIn(
+            self.partner.gratification_net_account_id, move.line_ids.account_id
+        )
+        self.assertEqual(
+            move.gratification_tax_expense_line_id.account_id,
+            self.partner.gratification_irpf_expense_account_id,
+        )
+
+    def test_nonpositive_amount_rejected_with_named_beneficiary(self):
+        self.request.gratification_partner_id = False
+        for amount in (0, -1500):
+            self.request.gratification_amount = amount
+            with self.assertRaises(UserError):
+                self.request.action_pay_gratification()

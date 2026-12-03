@@ -122,10 +122,25 @@ class GratificationRequest(models.Model):
 
     gratification_partner_id = fields.Many2one(
         "res.partner",
-        string="Beneficiario (PDI)",
+        string="Contacto del beneficiario (opcional)",
         copy=False,
         tracking=True,
     )
+    gratification_net_account_id = fields.Many2one(
+        "account.account",
+        copy=False,
+        readonly=True,
+        groups="account.group_account_user",
+        string="Cuenta del neto de la gratificación",
+    )
+    gratification_irpf_expense_account_id = fields.Many2one(
+        "account.account",
+        copy=False,
+        readonly=True,
+        groups="account.group_account_user",
+        string="Cuenta del gasto IRPF de la gratificación",
+    )
+
     gratification_bill_id = fields.Many2one(
         "account.move",
         string="Factura anterior (legado)",
@@ -144,6 +159,75 @@ class GratificationRequest(models.Model):
         compute="_compute_gratification_pending_amount",
     )
     show_pay_gratification_button = fields.Boolean(compute="_compute_legacy_pay_button")
+
+    def _gratification_beneficiary_name(self):
+        self.ensure_one()
+        return (
+            (self.gratification_beneficiary or "").strip()
+            or self.gratification_partner_id.name
+            or ""
+        )
+
+    def _gratification_expense_accounts(self, company, create=False):
+        """Use optional contact accounts or accounts belonging to this request."""
+        self.ensure_one()
+        require_accountant(self.env)
+        partner = self.gratification_partner_id.with_company(company)
+        if partner:
+            if create:
+                return partner._gratification_accounts(company)
+            return (
+                partner.gratification_net_account_id,
+                partner.gratification_irpf_expense_account_id,
+            )
+        names = (
+            "gratification_net_account_id",
+            "gratification_irpf_expense_account_id",
+        )
+        if create:
+            # Serialize account allocation and preserve existing account codes.
+            self.env.cr.execute(
+                "SELECT id FROM res_company WHERE id = %s FOR UPDATE", [company.id]
+            )
+            model = self.env["account.account"].sudo().with_company(company)
+            beneficiary = self._gratification_beneficiary_name()
+            for field, prefix, label in zip(
+                names,
+                ("610", "611"),
+                ("Gratificación neta", "IRPF gratificación"),
+                strict=True,
+            ):
+                if not self[field]:
+                    code = model._search_new_account_code(f"{prefix}000001")
+                    if not code.startswith(prefix):
+                        raise UserError(
+                            _("No hay una subcuenta %s disponible.", prefix)
+                        )
+                    account = model.create(
+                        {
+                            "name": f"{label} - {beneficiary}",
+                            "code": code,
+                            "account_type": "expense",
+                            "company_ids": [(6, 0, company.ids)],
+                        }
+                    )
+                    self.sudo()[field] = account
+        accounts = tuple(self[field] for field in names)
+        for field, account, prefix in zip(names, accounts, ("610", "611"), strict=True):
+            if account and (
+                company not in account.company_ids
+                or account.account_type not in ("expense", "expense_direct_cost")
+                or not account.with_company(company).code.startswith(prefix)
+            ):
+                raise UserError(_("Revise las subcuentas de la gratificación."))
+            if account and self.sudo().search_count(
+                [
+                    ("id", "!=", self.id),
+                    (field, "=", account.id),
+                ]
+            ):
+                raise UserError(_("La subcuenta pertenece a otra gratificación."))
+        return accounts
 
     def _compute_legacy_pay_button(self):
         for request in self:
@@ -214,10 +298,10 @@ class GratificationRequest(models.Model):
             raise UserError(
                 _("Revise el documento o pago ya registrado antes de volver a pagar.")
             )
-        if self.gratification_amount <= 0 or not self.gratification_partner_id:
-            raise UserError(
-                _("Indique un importe positivo y el contacto beneficiario.")
-            )
+        if self.gratification_amount <= 0:
+            raise UserError(_("El importe de la gratificación debe ser positivo."))
+        if not self._gratification_beneficiary_name():
+            raise UserError(_("Indique el beneficiario de la gratificación."))
         return {
             "type": "ir.actions.act_window",
             "name": _("Pagar gratificación"),
@@ -237,6 +321,9 @@ class GratificationRequest(models.Model):
     def write(self, values):
         if {
             "gratification_amount",
+            "gratification_beneficiary",
+            "gratification_net_account_id",
+            "gratification_irpf_expense_account_id",
             "gratification_partner_id",
             "project",
             "type",
@@ -247,6 +334,12 @@ class GratificationRequest(models.Model):
                     "de una gratificación contabilizada."
                 )
             )
+        account_fields = {
+            "gratification_net_account_id",
+            "gratification_irpf_expense_account_id",
+        }
+        if account_fields & values.keys():
+            require_accountant(self.env)
         if {"gratification_move_id", "gratification_bill_id"} & values.keys():
             require_accountant(self.env)
             if any(request.gratification_move_id for request in self):
@@ -295,11 +388,11 @@ class AccountMove(models.Model):
                     line.account_id == current.journal_id.default_account_id
                 )
             )
-            person = request.gratification_partner_id.with_company(move.company_id)
+            net_account, tax_account = request._gratification_expense_accounts(
+                move.company_id
+            )
             net_expense = move.line_ids.filtered(
-                lambda line, current=person: (
-                    line.account_id == current.gratification_net_account_id
-                )
+                lambda line, account=net_account: line.account_id == account
             )
             debt = move.gratification_tax_line_id
             tax_expense = move.gratification_tax_expense_line_id
@@ -325,8 +418,7 @@ class AccountMove(models.Model):
                 and currency.is_zero(debt.credit - tax)
                 and len(tax_expense) == 1
                 and tax_expense.move_id == move
-                and tax_expense.account_id
-                == person.gratification_irpf_expense_account_id
+                and tax_expense.account_id == tax_account
                 and currency.is_zero(tax_expense.debit - tax)
                 and tax_expense.account_id.with_company(
                     move.company_id
