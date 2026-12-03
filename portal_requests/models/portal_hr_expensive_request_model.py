@@ -256,7 +256,7 @@ class PortalHrExpensiveRequest(models.Model):
         store=False,
     )
 
-    @api.depends('type', 'status', 'is_paid')
+    @api.depends('type', 'status', 'is_paid', 'gratification_bill_id')
     @api.depends_context('uid')
     def _compute_show_mark_paid_button(self):
         for rec in self:
@@ -266,16 +266,36 @@ class PortalHrExpensiveRequest(models.Model):
 
     def _is_gratification_pending_payment(self):
         self.ensure_one()
-        return self.type == 'gratificacion' and self.status == 'approve' and not self.is_paid
+        return (
+            self.type == 'gratificacion'
+            and self.status == 'approve'
+            and not self.is_paid
+            and not self.gratification_bill_id
+        )
 
-    show_project_credit = fields.Boolean(string='Mostrar Saldo del Proyecto', compute='_compute_show_project_credit')
-    @api.depends('user_id', 'project')
+    show_project_credit = fields.Boolean(
+        string='Mostrar Saldo del Proyecto',
+        compute='_compute_show_project_credit',
+    )
+
+    @api.depends('user_id', 'project', 'type', 'hired_by_aicia')
+    @api.depends_context('uid')
     def _compute_show_project_credit(self):
+        user = self.env.user
         for record in self:
-            if self.env.user.has_group('portal_requests.group_director_manager') or self.env.user.has_group('portal_requests.group_personnel_purchase_responsible') or self.env.user == record.equip_boss  or self.env.user == record.project.responsible_id:
-                record.show_project_credit = True
-            else:
-                record.show_project_credit = False
+            gratification_approver = (
+                record.type == 'gratificacion'
+                and user.has_group(record._second_approver_group_xmlid())
+            )
+            record.show_project_credit = (
+                user.has_group('portal_requests.group_director_manager')
+                or user.has_group(
+                    'portal_requests.group_personnel_purchase_responsible'
+                )
+                or user == record.equip_boss
+                or user == record.project.responsible_id
+                or gratification_approver
+            )
 
     show_group_credit = fields.Boolean(string='Mostrar Saldo del Grupo', compute='_compute_show_group_credit')
 

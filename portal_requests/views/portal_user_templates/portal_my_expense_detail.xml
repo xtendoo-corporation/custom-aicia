@@ -155,6 +155,16 @@
                                                 <p><span t-field="expense.gratification_beneficiary"/></p>
                                             </div>
                                         </div>
+                                        <div class="row mb-3" t-if="expense.type == 'gratificacion'">
+                                            <div class="col-md-6">
+                                                <strong>Importe de la gratificación:</strong>
+                                                <p><span t-field="expense.gratification_amount"/></p>
+                                            </div>
+                                            <div class="col-md-6" t-if="expense.show_project_credit">
+                                                <strong>Saldo del proyecto:</strong>
+                                                <p><span t-field="expense.project_credit" t-options='{"widget": "float", "precision": 2}'/> €</p>
+                                            </div>
+                                        </div>
                                         <div class="row mb-3" t-if="expense.type == 'liquidacion_gastos' and expense.liquidation_amount">
                                             <div class="col-md-6">
                                                 <strong>Importe total adelantado:</strong>

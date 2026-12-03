@@ -40,6 +40,6 @@ from . import test_expense_liquidation_portal
 from . import test_account_payment_analytic
 from . import test_gratification_beneficiary
 from . import test_form_project_label
-from . import test_analytic_editability
-
+from . import test_gratification_approval_credit
 from . import test_gratification_payment_bill
+from . import test_analytic_editability

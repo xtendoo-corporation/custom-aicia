@@ -8,6 +8,7 @@ from odoo.tests import TransactionCase, tagged
 class TestGratificationPaymentWizard(TransactionCase):
     def setUp(self):
         super().setUp()
+        self.env.user.group_ids |= self.env.ref("account.group_account_user")
         plan = self.env["account.analytic.plan"].create(
             {"name": "Gratification wizard"}
         )

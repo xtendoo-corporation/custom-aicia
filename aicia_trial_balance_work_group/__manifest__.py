@@ -2,7 +2,9 @@
 
 {
     "name": "Balance de comprobación por grupo de trabajo (AICIA)",
-    "summary": "Añade el filtro «Grupo de trabajo» a los informes de balance de comprobación.",
+    "summary": (
+        "Añade el filtro «Grupo de trabajo» a los informes de balance de comprobación."
+    ),
     "version": "19.0.1.0.0",
     "description": """
 Filtro opcional «Grupo de trabajo» en los informes de balance de comprobación

@@ -14,6 +14,7 @@
                     <field name="create_date" string="Fecha de creación"/>
                     <field name="currency_id" column_invisible="True"/>
                     <field name="liquidation_amount" optional="show"/>
+                    <field name="gratification_pending_amount" optional="show"/>
                     <field name="liquidation_invoices_amount" optional="show"/>
                     <field name="liquidation_tickets_amount" optional="show"/>
                     <field name="liquidation_difference" optional="show"
@@ -192,6 +193,8 @@
                             <group string="Pago de gratificación" invisible="type != 'gratificacion'">
                                 <field name="gratification_beneficiary" readonly="1"/>
                                 <field name="gratification_amount" readonly="1"/>
+                                <field name="gratification_pending_amount" readonly="1"/>
+                                <field name="gratification_bill_id" invisible="not gratification_bill_id"/>
                                 <field name="hired_by_aicia" readonly="1"/>
                                 <field name="is_paid" readonly="1"/>
                                 <field name="paid_date" invisible="not is_paid" readonly="1"/>
