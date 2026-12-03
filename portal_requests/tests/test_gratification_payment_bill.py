@@ -225,3 +225,33 @@ class TestGratificationPaymentWizard(TransactionCase):
                 self.assertEqual(fields[0].get("optional"), "show")
             else:
                 self.assertIsNone(fields[0].get("optional"))
+
+    def test_smart_button_opens_the_linked_account_move(self):
+        self._payment_wizard().action_post()
+        action = self.request.action_view_gratification_move()
+        self.assertEqual(action["res_model"], "account.move")
+        self.assertEqual(action["res_id"], self.request.gratification_move_id.id)
+        self.assertEqual(action["views"], [(False, "form")])
+        self.assertEqual(action["target"], "current")
+
+    def test_smart_button_requires_an_account_move(self):
+        with self.assertRaises(UserError):
+            self.request.action_view_gratification_move()
+
+    def test_form_has_smart_button_and_hides_old_account_move_link(self):
+        view = self.request.get_view(
+            view_id=self.env.ref(
+                "portal_requests.view_portal_hr_expensive_request_form"
+            ).id,
+            view_type="form",
+        )
+        arch = etree.fromstring(view["arch"])
+        buttons = arch.xpath(
+            "//div[@name='button_box']/button[@name='action_view_gratification_move']"
+        )
+        self.assertEqual(len(buttons), 1)
+        self.assertIn("oe_stat_button", buttons[0].get("class"))
+        self.assertEqual(buttons[0].get("invisible"), "not gratification_move_id")
+        fields = arch.xpath("//field[@name='gratification_move_id']")
+        self.assertEqual(len(fields), 1)
+        self.assertIn(fields[0].get("invisible"), ("1", "True"))

@@ -298,6 +298,22 @@ class GratificationRequest(models.Model):
     def _create_gratification_bill(self, *args):
         raise UserError(_("La gratificación se paga mediante asiento, sin factura."))
 
+    def action_view_gratification_move(self):
+        self.ensure_one()
+        self.check_access("read")
+        move = self.gratification_move_id
+        if not move:
+            raise UserError(_("La gratificación todavía no tiene un asiento contable."))
+        move.check_access("read")
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Asiento de gratificación"),
+            "res_model": "account.move",
+            "res_id": move.id,
+            "views": [(False, "form")],
+            "target": "current",
+        }
+
     def action_pay_gratification(self):
         require_accountant(self.env)
         self.ensure_one()
