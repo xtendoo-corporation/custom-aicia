@@ -158,6 +158,12 @@ class GratificationRequest(models.Model):
         currency_field="currency_id",
         compute="_compute_gratification_pending_amount",
     )
+    gratification_paid_amount = fields.Monetary(
+        string="Gratificación pagada (bruto)",
+        currency_field="currency_id",
+        compute="_compute_gratification_pending_amount",
+        help="Importe bruto pagado, incluida la retención de IRPF reservada.",
+    )
     show_pay_gratification_button = fields.Boolean(compute="_compute_legacy_pay_button")
 
     def _gratification_beneficiary_name(self):
@@ -243,8 +249,12 @@ class GratificationRequest(models.Model):
     )
     def _compute_gratification_pending_amount(self):
         for request in self:
-            request.gratification_pending_amount = (
-                request._get_gratification_pending_amount()
+            pending = request._get_gratification_pending_amount()
+            request.gratification_pending_amount = pending
+            request.gratification_paid_amount = (
+                request.gratification_amount - pending
+                if request.type == "gratificacion" and request.status == "approve"
+                else 0.0
             )
 
     def _get_gratification_pending_amount(self):

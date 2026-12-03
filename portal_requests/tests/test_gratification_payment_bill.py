@@ -1,5 +1,7 @@
 """Gratifications open a bank-entry wizard and never create supplier bills."""
 
+from lxml import etree
+
 from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
@@ -159,6 +161,7 @@ class TestGratificationPaymentWizard(TransactionCase):
         )
         self.assertTrue(self.request.is_paid)
         self.assertEqual(self.request.gratification_pending_amount, 0.0)
+        self.assertEqual(self.request.gratification_paid_amount, 1500.0)
         self.assertFalse(self.request.gratification_bill_id)
         self.assertEqual(self.env["res.partner"].search_count([]), before)
         with self.assertRaises(UserError):
@@ -185,3 +188,37 @@ class TestGratificationPaymentWizard(TransactionCase):
             self.request.gratification_amount = amount
             with self.assertRaises(UserError):
                 self.request.action_pay_gratification()
+
+    def test_list_payment_amounts_before_and_after_legacy_payment(self):
+        self.assertEqual(self.request.gratification_paid_amount, 0.0)
+        self.assertEqual(self.request.gratification_pending_amount, 100.03)
+        self.request.is_paid = True
+        self.assertEqual(self.request.gratification_amount, 100.03)
+        self.assertEqual(self.request.gratification_paid_amount, 100.03)
+        self.assertEqual(self.request.gratification_pending_amount, 0.0)
+        self.request.is_paid = False
+        self.assertEqual(self.request.gratification_paid_amount, 0.0)
+        self.assertEqual(self.request.gratification_pending_amount, 100.03)
+
+    def test_unapproved_or_other_expense_has_no_gratification_paid_amount(self):
+        self.request.status = "approved_purchase_responsible"
+        self.assertEqual(self.request.gratification_paid_amount, 0.0)
+        self.request.write({"status": "approve", "type": "liquidacion_gastos"})
+        self.assertEqual(self.request.gratification_paid_amount, 0.0)
+
+    def test_approved_expense_list_exposes_gratification_amounts(self):
+        view = self.request.get_view(
+            view_id=self.env.ref(
+                "portal_requests.view_portal_hr_expensive_request_tree"
+            ).id,
+            view_type="list",
+        )
+        arch = etree.fromstring(view["arch"])
+        for name in (
+            "gratification_amount",
+            "gratification_paid_amount",
+            "gratification_pending_amount",
+        ):
+            fields = arch.xpath(f"//list/field[@name='{name}']")
+            self.assertEqual(len(fields), 1)
+            self.assertEqual(fields[0].get("optional"), "show")
