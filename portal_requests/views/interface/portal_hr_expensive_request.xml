@@ -63,6 +63,7 @@
                     <header>
                         <field name="status" widget="statusbar"/>
                         <field name="show_solicitar_revision" invisible="1"/>
+                        <field name="show_approve_button" invisible="1"/>
                         <!-- Botonera responsable proyecto -->
                         <button name="action_approve"
                                 string="Solicitar Revisión"
@@ -77,7 +78,7 @@
                                 type="object"
                                 class="btn-primary"
                                 groups="portal_requests.group_equip_boss"
-                                invisible="status != 'approved_by_boss_group'"
+                                invisible="status != 'approved_by_boss_group' or not show_approve_button"
                                 />
                         <button name="action_reject"
                                 string="Rechazar"
@@ -92,8 +93,8 @@
                                 string="Aprobar"
                                 type="object"
                                 class="btn-primary"
-                                groups="portal_requests.group_personnel_purchase_responsible,portal_requests.group_intern_partner_responsible"
-                                invisible="status != 'approved_purchase_responsible'"
+                                groups="base.group_system,portal_requests.group_personnel_purchase_responsible,portal_requests.group_intern_partner_responsible"
+                                invisible="status != 'approved_purchase_responsible' or not show_approve_button"
                                 />
                         <button name="action_reject"
                                 string="Rechazar"
@@ -108,8 +109,8 @@
                                 string="Aprobar"
                                 type="object"
                                 class="btn-primary"
-                                groups="portal_requests.group_director_manager"
-                                invisible="status != 'approved_director'"
+                                groups="base.group_system,portal_requests.group_director_manager"
+                                invisible="status != 'approved_director' or not show_approve_button"
                                 />
                         <button name="action_reject"
                                 string="Rechazar"

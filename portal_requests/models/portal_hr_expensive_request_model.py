@@ -244,9 +244,13 @@ class PortalHrExpensiveRequest(models.Model):
             if rec.status == 'approved_by_boss_group':
                 rec.show_approve_button = rec.work_group_id._is_equip_boss_step_approver(user)
             elif rec.status == 'approved_purchase_responsible':
-                rec.show_approve_button = user.has_group(rec._second_approver_group_xmlid())
+                rec.show_approve_button = rec._can_approve_expense_step(
+                    rec._second_approver_group_xmlid()
+                )
             elif rec.status == 'approved_director':
-                rec.show_approve_button = user.has_group('portal_requests.group_director_manager')
+                rec.show_approve_button = rec._can_approve_expense_step(
+                    'portal_requests.group_director_manager'
+                )
             else:
                 rec.show_approve_button = False
 
@@ -334,7 +338,17 @@ class PortalHrExpensiveRequest(models.Model):
 
 
 
+    def _can_approve_expense_step(self, group_xmlid):
+        """Allow technical administrators without trusting elevated record access."""
+        user = self.env.user
+        return (
+            user._is_superuser()
+            or user._is_system()
+            or user.has_group(group_xmlid)
+        )
+
     def action_approve(self):
+        self.ensure_one()
         if self.status == 'approved_by_boss_group' and self.work_group_id._is_equip_boss_step_approver(self.env.user):
             self.status = 'approved_purchase_responsible'
             user_to_notify = self.env['res.users'].sudo().search(
@@ -347,7 +361,9 @@ class PortalHrExpensiveRequest(models.Model):
                     "success",
                 )
             return self.show_notificacion("¡Aprobación registrada!", "La solicitud ha sido aprobada y enviada al responsable de personal y compras para su revisión.", "success")
-        elif self.env.user.has_group(self._second_approver_group_xmlid()) and self.status == 'approved_purchase_responsible':
+        elif (self.status == 'approved_purchase_responsible'
+              and self._can_approve_expense_step(
+                  self._second_approver_group_xmlid())):
             # El Director Gerente solo interviene cuando el importe supera los 10.000€.
             if self.is_more:
                 self.status = 'approved_director'
@@ -359,7 +375,9 @@ class PortalHrExpensiveRequest(models.Model):
                                               "La solicitud ha sido aprobada y enviada al director gerente para su revisión.",
                                               "success")
             return self._complete_approval()
-        elif self.env.user.has_group('portal_requests.group_director_manager') and self.status == 'approved_director':
+        elif (self.status == 'approved_director'
+              and self._can_approve_expense_step(
+                  'portal_requests.group_director_manager')):
             return self._complete_approval()
 
         elif self.status == 'to_revise':
@@ -376,7 +394,10 @@ class PortalHrExpensiveRequest(models.Model):
             return self.show_notificacion("¡Nueva Revision!",
                                           "Su solicitud de nueva revision ha sido registrada correctamente.",
                                           "success")
-        print("Approved HR Expensive Request")
+        raise UserError(_(
+            'No puede aprobar esta solicitud en su estado actual. '
+            'Debe intervenir el responsable de la etapa correspondiente.'
+        ))
 
     # def action_reject(self):
     #     print("Rejected HR Expensive Request")
