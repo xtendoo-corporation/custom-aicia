@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<templates xml:space="preserve">
+    <t t-inherit="account_reports.AccountReportFiltersCustomizable" t-inherit-mode="extension">
+        <xpath expr="//t[@t-if=&quot;'account_type' in controller.cachedFilterOptions&quot;]" position="before">
+            <t t-if="'work_group_options' in controller.cachedFilterOptions">
+                <div id="filter_work_group" class="filter_work_group">
+                    <select class="form-select" t-on-change="onWorkGroupChange">
+                        <option value="" t-att-selected="controller.cachedFilterOptions.work_group_id == null">Todos los grupos</option>
+                        <t t-foreach="controller.cachedFilterOptions.work_group_options" t-as="workGroup" t-key="workGroup[0]">
+                            <option t-att-value="workGroup[0]" t-att-selected="controller.cachedFilterOptions.work_group_id === workGroup[0]" t-esc="workGroup[1]"/>
+                        </t>
+                    </select>
+                </div>
+            </t>
+        </xpath>
+    </t>
+</templates>
