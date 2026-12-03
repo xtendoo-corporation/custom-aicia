@@ -162,6 +162,9 @@ class TestGratificationPaymentWizard(TransactionCase):
         self.assertTrue(self.request.is_paid)
         self.assertEqual(self.request.gratification_pending_amount, 0.0)
         self.assertEqual(self.request.gratification_paid_amount, 1500.0)
+        self.assertEqual(self.request.request_total_amount, 1500.0)
+        self.assertEqual(self.request.request_paid_amount, 1500.0)
+        self.assertEqual(self.request.request_pending_amount, 0.0)
         self.assertFalse(self.request.gratification_bill_id)
         self.assertEqual(self.env["res.partner"].search_count([]), before)
         with self.assertRaises(UserError):
@@ -206,7 +209,7 @@ class TestGratificationPaymentWizard(TransactionCase):
         self.request.write({"status": "approve", "type": "liquidacion_gastos"})
         self.assertEqual(self.request.gratification_paid_amount, 0.0)
 
-    def test_approved_expense_list_exposes_gratification_amounts(self):
+    def test_expense_list_has_only_three_generic_amount_columns(self):
         view = self.request.get_view(
             view_id=self.env.ref(
                 "portal_requests.view_portal_hr_expensive_request_tree"
@@ -214,17 +217,14 @@ class TestGratificationPaymentWizard(TransactionCase):
             view_type="list",
         )
         arch = etree.fromstring(view["arch"])
-        for name in (
-            "gratification_amount",
-            "gratification_paid_amount",
-            "gratification_pending_amount",
-        ):
-            fields = arch.xpath(f"//list/field[@name='{name}']")
-            self.assertEqual(len(fields), 1)
-            if name == "gratification_pending_amount":
-                self.assertEqual(fields[0].get("optional"), "show")
-            else:
-                self.assertIsNone(fields[0].get("optional"))
+        names = [field.get("name") for field in arch.xpath("//list/field")]
+        amounts = [name for name in names if name.endswith("_amount")]
+        self.assertEqual(
+            amounts,
+            ["request_total_amount", "request_paid_amount", "request_pending_amount"],
+        )
+        for name in amounts:
+            self.assertIsNone(arch.xpath(f"//field[@name='{name}']")[0].get("optional"))
 
     def test_smart_button_opens_the_linked_account_move(self):
         self._payment_wizard().action_post()
@@ -255,3 +255,85 @@ class TestGratificationPaymentWizard(TransactionCase):
         fields = arch.xpath("//field[@name='gratification_move_id']")
         self.assertEqual(len(fields), 1)
         self.assertIn(fields[0].get("invisible"), ("1", "True"))
+
+    def test_generic_amounts_for_unpaid_gratification(self):
+        self.assertEqual(self.request.request_total_amount, 100.03)
+        self.assertEqual(self.request.request_paid_amount, 0.0)
+        self.assertEqual(self.request.request_pending_amount, 100.03)
+        self.assertEqual(
+            self.request.request_amount_currency_id, self.request.currency_id
+        )
+
+    def test_generic_invoice_amounts_follow_partial_payment(self):
+        account = self.env["account.account"].search(
+            [
+                ("company_ids", "in", self.env.company.id),
+                ("account_type", "=", "expense"),
+            ],
+            limit=1,
+        )
+        bill = self.env["account.move"].create(
+            {
+                "move_type": "in_invoice",
+                "partner_id": self.partner.id,
+                "invoice_date": "2026-12-03",
+                "invoice_line_ids": [
+                    (
+                        0,
+                        0,
+                        {
+                            "name": "Generic amount test",
+                            "account_id": account.id,
+                            "quantity": 1,
+                            "price_unit": 100,
+                            "tax_ids": [(5, 0, 0)],
+                        },
+                    )
+                ],
+            }
+        )
+        self.request.write({"type": "bienes_servicios", "invoice_created": bill.id})
+        self.assertEqual(self.request.request_total_amount, 100)
+        self.assertEqual(self.request.request_paid_amount, 0)
+        self.assertEqual(self.request.request_pending_amount, 100)
+        bill.action_post()
+        payable = bill.line_ids.filtered(
+            lambda line: line.account_id.account_type == "liability_payable"
+        )
+        payment = self.env["account.move"].create(
+            {
+                "journal_id": self.bank.id,
+                "line_ids": [
+                    (
+                        0,
+                        0,
+                        {
+                            "account_id": payable.account_id.id,
+                            "partner_id": self.partner.id,
+                            "debit": 40,
+                        },
+                    ),
+                    (
+                        0,
+                        0,
+                        {"account_id": self.bank.default_account_id.id, "credit": 40},
+                    ),
+                ],
+            }
+        )
+        payment.action_post()
+        (
+            payable
+            | payment.line_ids.filtered(
+                lambda line: line.account_id == payable.account_id
+            )
+        ).reconcile()
+        self.assertEqual(self.request.request_total_amount, 100)
+        self.assertEqual(self.request.request_paid_amount, 40)
+        self.assertEqual(self.request.request_pending_amount, 60)
+
+    def test_generic_amounts_without_invoice_are_zero(self):
+        self.request.type = "bienes_servicios"
+        self.assertEqual(self.request.request_total_amount, 0)
+        self.assertEqual(self.request.request_paid_amount, 0)
+        self.assertEqual(self.request.request_pending_amount, 0)

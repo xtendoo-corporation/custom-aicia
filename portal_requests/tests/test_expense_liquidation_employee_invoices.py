@@ -369,6 +369,9 @@ class TestLiquidationEmployeeInvoices(AccountTestInvoicingCommon):
         wizard._create_payments()
         self.assertEqual(request.liquidation_paid_amount, 100.0)
         self.assertEqual(request.liquidation_pending_amount, 250.0)
+        self.assertEqual(request.request_total_amount, 350.0)
+        self.assertEqual(request.request_paid_amount, 100.0)
+        self.assertEqual(request.request_pending_amount, 250.0)
         self.assertFalse(request.is_reimbursed)
 
         self._pay_employee(request)

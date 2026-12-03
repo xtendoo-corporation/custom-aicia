@@ -25,3 +25,5 @@ from . import account_payment_register
 from . import analytic_account_editability
 
 from . import gratification_accounting
+
+from . import expense_request_amounts
