@@ -221,4 +221,7 @@ class TestGratificationPaymentWizard(TransactionCase):
         ):
             fields = arch.xpath(f"//list/field[@name='{name}']")
             self.assertEqual(len(fields), 1)
-            self.assertEqual(fields[0].get("optional"), "show")
+            if name == "gratification_pending_amount":
+                self.assertEqual(fields[0].get("optional"), "show")
+            else:
+                self.assertIsNone(fields[0].get("optional"))

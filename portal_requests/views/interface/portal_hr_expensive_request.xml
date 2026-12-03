@@ -14,8 +14,8 @@
                     <field name="create_date" string="Fecha de creación"/>
                     <field name="currency_id" column_invisible="True"/>
                     <field name="liquidation_amount" optional="show"/>
-                    <field name="gratification_amount" optional="show"/>
-                    <field name="gratification_paid_amount" optional="show"/>
+                    <field name="gratification_amount"/>
+                    <field name="gratification_paid_amount"/>
                     <field name="gratification_pending_amount" optional="show"/>
                     <field name="liquidation_invoices_amount" optional="show"/>
                     <field name="liquidation_tickets_amount" optional="show"/>
