@@ -201,3 +201,28 @@ class TestTrialBalanceWorkGroup(TestAccountReportsCommon):
         )
         self.assertEqual(action["res_model"], "aicia.trial.balance.work.group.wizard")
         self.assertEqual(action["context"]["work_group_report_options"], options)
+
+    def _button_names(self, options):
+        return [button["name"] for button in options["buttons"]]
+
+    def test_button_shows_selected_group_after_wizard(self):
+        action = self._open_wizard(self.group_2).action_apply()
+        self.assertEqual(action["params"]["options"]["work_group_id"], self.group_2.id)
+        options = self.report.get_options(action["params"]["options"])
+        self.assertIn("Grupo de trabajo: Grupo 2", self._button_names(options))
+        self.assertEqual(options["work_group_id"], self.group_2.id)
+
+    def test_button_name_resets_when_analytic_filter_is_changed(self):
+        action = self._open_wizard(self.group_1).action_apply()
+        previous_options = {
+            **action["params"]["options"],
+            "analytic_accounts": [self.analytic_no_group.id],
+        }
+        options = self.report.get_options(previous_options)
+        self.assertIn("Grupo de trabajo", self._button_names(options))
+        self.assertNotIn("Grupo de trabajo: Grupo 1", self._button_names(options))
+        self.assertIsNone(options["work_group_id"])
+
+    def test_button_name_without_work_group(self):
+        options = self._get_options()
+        self.assertIn("Grupo de trabajo", self._button_names(options))

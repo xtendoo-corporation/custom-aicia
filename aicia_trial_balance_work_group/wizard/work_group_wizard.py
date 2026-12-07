@@ -38,6 +38,7 @@ class AiciaTrialBalanceWorkGroupWizard(models.TransientModel):
                 "options": {
                     **report_options,
                     "analytic_accounts": analytic_accounts.ids,
+                    "work_group_id": self.work_group_id.id,
                 },
                 "ignore_session": True,
             },
