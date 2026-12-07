@@ -1,12 +1,11 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 from odoo import Command
-from odoo.tests import tagged
+from odoo.exceptions import UserError
+from odoo.tests import new_test_user, tagged
 from odoo.tools import SQL
 
 from odoo.addons.account_reports.tests.common import TestAccountReportsCommon
-
-from ..models.account_trial_balance_report import WORK_GROUP_UNASSIGNED
 
 
 @tagged("post_install", "-at_install")
@@ -14,6 +13,7 @@ class TestTrialBalanceWorkGroup(TestAccountReportsCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.env.user.group_ids += cls.env.ref("analytic.group_analytic_accounting")
         cls.report = cls.env.ref("account_reports.trial_balance_report")
         cls.date_from = "2025-01-01"
         cls.date_to = "2025-12-31"
@@ -24,6 +24,9 @@ class TestTrialBalanceWorkGroup(TestAccountReportsCommon):
         )
         cls.group_2 = cls.env["portal.work.group"].create(
             {"name": "Grupo 2", "code": "G2"}
+        )
+        cls.group_empty = cls.env["portal.work.group"].create(
+            {"name": "Grupo vacío", "code": "G0"}
         )
         cls.analytic_1 = cls._create_analytic(plan, "AA1", cls.group_1)
         cls.analytic_2 = cls._create_analytic(plan, "AA2", cls.group_1)
@@ -42,6 +45,7 @@ class TestTrialBalanceWorkGroup(TestAccountReportsCommon):
             (50.0, {cls.analytic_1.id: 50.0, cls.analytic_3.id: 50.0}),
             (70.0, False),
             (10.0, {cls.analytic_archived.id: 100.0}),
+            (25.0, {cls.analytic_no_group.id: 100.0}),
         ]
         for amount, distribution in cases:
             cls.env["account.move"].create(
@@ -77,63 +81,123 @@ class TestTrialBalanceWorkGroup(TestAccountReportsCommon):
             }
         )
 
-    def _get_options(self, work_group_id):
+    def _get_options(self, analytic_account_ids=None):
+        default_options = {}
+        if analytic_account_ids is not None:
+            default_options["analytic_accounts"] = analytic_account_ids
         return self._generate_options(
             self.report,
             self.date_from,
             self.date_to,
-            default_options={"work_group_id": work_group_id},
+            default_options=default_options,
         )
 
-    def _get_balance_sum(self, work_group_id):
-        """Sum of the balance of the report query for the given work group selection."""
-        options = self._get_options(work_group_id)
+    def _get_report_sum(self, column, analytic_account_ids=None):
+        """Sum of a move line column in the report query for the analytic filter."""
+        options = self._get_options(analytic_account_ids)
         query = self.report._get_report_query(options, "strict_range")
         self.env.cr.execute(
             SQL(
-                "SELECT COALESCE(SUM(account_move_line.balance), 0) FROM %s WHERE %s",
+                "SELECT COALESCE(SUM(account_move_line.%s), 0) FROM %s WHERE %s",
+                SQL(column),
                 query.from_clause,
                 query.where_clause,
             )
         )
         return self.env.cr.fetchone()[0]
 
-    def test_no_selection_matches_unfiltered_report(self):
-        options = self._get_options(None)
-        self.assertIsNone(options["work_group_id"])
-        self.assertEqual(self._get_balance_sum(None), 0.0)
+    def _get_balance_sum(self, analytic_account_ids=None):
+        return self._get_report_sum("balance", analytic_account_ids)
+
+    def _open_wizard(self, work_group, user=None):
+        wizard = (
+            self.env["aicia.trial.balance.work.group.wizard"]
+            .with_user(user or self.env.user)
+            .create({"work_group_id": work_group.id})
+        )
+        return wizard.with_context(
+            work_group_report_options=self._get_options(),
+        )
+
+    def test_no_analytic_filter_matches_unfiltered_report(self):
+        options = self._get_options()
+        self.assertFalse(options.get("analytic_accounts"))
+        # Double entry: total balance is zero; the debit side holds all 535.
+        self.assertAlmostEqual(self._get_balance_sum(), 0.0)
+        self.assertAlmostEqual(self._get_report_sum("debit"), 535.0)
         self.assertTrue(self.report._get_lines(options))
 
-    def test_group_keeps_only_fully_distributed_lines_of_that_group(self):
-        # Group 1: 100 + 200. Group 2: 30 + 10 (archived AA5).
-        self.assertAlmostEqual(self._get_balance_sum(self.group_1.id), 300.0)
-        self.assertAlmostEqual(self._get_balance_sum(self.group_2.id), 40.0)
-
-    def test_partial_mixed_and_undistributed_lines_go_to_unassigned(self):
-        # Debits: partial 50 + mixed 50 + undistributed 70.
-        # Credits: all payable lines (510).
-        self.assertAlmostEqual(self._get_balance_sum(WORK_GROUP_UNASSIGNED), -340.0)
-
-    def test_groups_and_unassigned_reconcile_with_total(self):
-        total = self._get_balance_sum(None)
-        buckets = (
-            self._get_balance_sum(self.group_1.id)
-            + self._get_balance_sum(self.group_2.id)
-            + self._get_balance_sum(WORK_GROUP_UNASSIGNED)
+    def test_group_balance_includes_lines_touching_its_accounts(self):
+        # Group 1 (AA1, AA2): 100 + 200 + mixed 50 (touches AA1) = 350.
+        self.assertAlmostEqual(
+            self._get_balance_sum([self.analytic_1.id, self.analytic_2.id]),
+            350.0,
         )
-        self.assertAlmostEqual(buckets, total)
+        # Group 2 (AA3, archived AA5): 30 + 50 + mixed 50 + 10 = 140.
+        self.assertAlmostEqual(
+            self._get_balance_sum([self.analytic_3.id, self.analytic_archived.id]),
+            140.0,
+        )
 
-    def test_work_group_options_list_unassigned_and_groups(self):
-        options = self._get_options(None)
+    def test_wizard_reopens_report_with_group_analytic_accounts(self):
+        wizard = self._open_wizard(self.group_2)
+        action = wizard.action_apply()
+
+        group_accounts = self.analytic_3 | self.analytic_archived
+        self.assertEqual(action["tag"], "account_report")
+        self.assertEqual(action["context"], {"report_id": self.report.id})
+        self.assertTrue(action["params"]["ignore_session"])
         self.assertEqual(
-            options["work_group_options"],
-            [
-                [WORK_GROUP_UNASSIGNED, "Sin grupo"],
-                [self.group_1.id, "Grupo 1"],
-                [self.group_2.id, "Grupo 2"],
-            ],
+            sorted(action["params"]["options"]["analytic_accounts"]),
+            sorted(group_accounts.ids),
         )
+        self.assertEqual(action["params"]["options"]["report_id"], self.report.id)
+
+    def test_wizard_keeps_other_report_options(self):
+        wizard = self._open_wizard(self.group_1)
+        options = self._get_options()
+        options["date"]["date_from"] = "2025-02-01"
+        action = wizard.with_context(work_group_report_options=options).action_apply()
+        self.assertEqual(action["params"]["options"]["date"]["date_from"], "2025-02-01")
+
+    def test_wizard_replaces_previous_analytic_selection(self):
+        options = self._get_options([self.analytic_no_group.id])
+        action = (
+            self._open_wizard(self.group_1)
+            .with_context(work_group_report_options=options)
+            .action_apply()
+        )
+        self.assertNotIn(
+            self.analytic_no_group.id,
+            action["params"]["options"]["analytic_accounts"],
+        )
+
+    def test_group_without_analytic_accounts_raises(self):
+        with self.assertRaisesRegex(UserError, "no tiene cuentas analíticas"):
+            self._open_wizard(self.group_empty).action_apply()
+
+    def test_wizard_requires_analytic_accounting_group(self):
+        user = new_test_user(
+            self.env, login="no_analytic_user", groups="base.group_user"
+        )
+        with self.assertRaisesRegex(UserError, "contabilidad analítica"):
+            self._open_wizard(self.group_1, user=user).action_apply()
 
     def test_report_lines_render_with_group_selected(self):
-        lines = self.report._get_lines(self._get_options(self.group_1.id))
-        self.assertTrue(lines)
+        options = self._get_options([self.analytic_1.id, self.analytic_2.id])
+        self.assertTrue(self.report._get_lines(options))
+
+    def test_trial_balance_has_work_group_button(self):
+        options = self._get_options()
+        buttons = [button["action"] for button in options["buttons"]]
+        self.assertIn("action_open_work_group_wizard", buttons)
+
+    def test_open_wizard_action_carries_report_options(self):
+        options = self._get_options()
+        action = (
+            self.env["account.trial.balance.report.handler"]
+            .with_context(active_test=False)
+            .action_open_work_group_wizard(options)
+        )
+        self.assertEqual(action["res_model"], "aicia.trial.balance.work.group.wizard")
+        self.assertEqual(action["context"]["work_group_report_options"], options)

@@ -3,19 +3,18 @@
 {
     "name": "Balance de comprobación por grupo de trabajo (AICIA)",
     "summary": (
-        "Añade el filtro «Grupo de trabajo» a los informes de balance de comprobación."
+        "Botón en el balance de comprobación para filtrar por grupo de trabajo."
     ),
-    "version": "19.0.1.0.0",
+    "version": "19.0.1.1.0",
     "description": """
-Filtro opcional «Grupo de trabajo» en los informes de balance de comprobación
-(Trial Balance y variantes por país que usan el mismo manejador).
+Botón «Grupo de trabajo» en el balance de comprobación (Trial Balance y variantes
+por país que usan el mismo manejador).
 
-- Sin selección, el informe no cambia.
-- Con un grupo, solo entran los apuntes cuya distribución analítica reparte el
-  100% entre cuentas analíticas de ese grupo.
-- «Sin grupo» agrupa los apuntes sin distribución, con reparto parcial o
-  repartidos entre varios grupos, de modo que los grupos más «Sin grupo»
-  cuadran con el balance general.
+- El botón abre un asistente para elegir un grupo de trabajo.
+- Al confirmar, el balance se reabre con las cuentas analíticas de ese grupo
+  cargadas en el filtro «Analítico» habitual.
+- El detalle de apuntes de cada cuenta respeta el mismo filtro analítico.
+- Sin usar el botón, el informe no cambia.
 """,
     "author": "Manuel Calero, Xtendoo",
     "company": "Xtendoo",
@@ -26,11 +25,10 @@ Filtro opcional «Grupo de trabajo» en los informes de balance de comprobación
         "portal_requests",
     ],
     "license": "AGPL-3",
-    "assets": {
-        "web.assets_backend": [
-            "aicia_trial_balance_work_group/static/src/components/**/*",
-        ],
-    },
+    "data": [
+        "security/ir.model.access.csv",
+        "views/work_group_wizard_views.xml",
+    ],
     "installable": True,
     "auto_install": False,
 }
