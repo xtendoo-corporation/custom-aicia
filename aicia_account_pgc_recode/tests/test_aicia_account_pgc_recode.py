@@ -18,7 +18,10 @@ class TestAiciaAccountPgcRecode(TransactionCase):
 
         account_model = cls.env['account.account'].with_company(cls.company)
 
-        cls.account_640 = account_model.create({
+        cls.account_640 = account_model.search([
+            ('company_ids', '=', cls.company.id),
+            ('code', '=', '640000'),
+        ], limit=1) or account_model.create({
             'code': '640000',
             'name': 'Sueldos y Salarios',
             'account_type': 'expense',
