@@ -1543,6 +1543,67 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         wizard.action_import()
         self.assertTrue(self._find_move_by_legacy_number("510"))
 
+    def _make_reordered_files(self):
+        """Apuntes y líneas con las columnas en el orden de la exportación nueva."""
+        import openpyxl
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Apuntes"
+        ws.append([
+            "ID_Apunte", "Numero_Apunte", "Fecha_Contable", "Fecha_Introduccion",
+            "Importe_Total", "Validado", "Anulado", "Descripcion",
+            "Numero_Documento", "Clase_Apunte",
+        ])
+        ws.append([11, 1100, 20250115, None, 0, True, False, "Orden nuevo", "DOC", "R"])
+        buf_apuntes = BytesIO()
+        wb.save(buf_apuntes)
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Lineas_Apunte"
+        ws.append([
+            "ID_Apunte", "ID_Linea", "ID_Departamento", "ID_Proyecto",
+            "Importe", "Cuenta_Contable", "Descripcion", "Tipo_Contable",
+        ])
+        ws.append([11, 1, 0, 0, 10000, "610000495", "Test", "D"])
+        ws.append([11, 2, 0, 0, 10000, "572000001", "Test", "H"])
+        buf_lineas = BytesIO()
+        wb.save(buf_lineas)
+        return buf_apuntes.getvalue(), buf_lineas.getvalue()
+
+    def test_import_reads_columns_by_header_name(self):
+        """Las columnas se localizan por cabecera aunque cambie su orden."""
+        apuntes, lineas = self._make_reordered_files()
+        wizard = self._make_wizard(
+            file_apuntes=self._enc(apuntes), file_lineas=self._enc(lineas)
+        )
+        wizard.action_import()
+        move = self._find_move_by_legacy_number("1100")
+        self.assertTrue(move)
+        self.assertEqual(move.ref, "Orden nuevo")
+
+    def test_missing_column_error_names_it(self):
+        """Si falta una columna obligatoria, el error indica cuál."""
+        import openpyxl
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Apuntes"
+        ws.append([
+            "ID_Apunte", "Numero_Apunte", "Fecha_Contable", "Descripcion",
+            "Numero_Documento", "Importe_Total", "Anulado", "Clase_Apunte",
+        ])
+        ws.append([12, 1200, 20250115, "Sin validado", "DOC", 0, False, "R"])
+        buf = BytesIO()
+        wb.save(buf)
+        wizard = self._make_wizard(
+            file_apuntes=self._enc(buf.getvalue()),
+            file_lineas=self._enc(self._make_lineas_xlsx([])),
+        )
+        with self.assertRaisesRegex(UserError, "Validado"):
+            wizard.action_import()
+
     def test_import_accepts_textual_flags(self):
         """Validado y Anulado en texto (VERDADERO/FALSO, 0/1) se interpretan bien."""
         apuntes_rows = [

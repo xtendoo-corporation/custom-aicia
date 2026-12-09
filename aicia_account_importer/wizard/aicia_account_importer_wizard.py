@@ -125,28 +125,30 @@ PARTNER_TYPE_LABELS = {
     "customer": "Cliente",
 }
 
-# Índices de columnas en cada hoja (0-based, según análisis del Excel real)
 FLAG_TRUE_VALUES = {"1", "-1", "true", "verdadero", "v", "sí", "si", "s", "yes", "x"}
 
-APUNTES_COLS = {
-    "id": 0,
-    "numero": 1,
-    "fecha": 2,
-    "descripcion": 4,
-    "numero_documento": 5,
-    "importe_total": 6,
-    "validado": 7,
-    "anulado": 8,
-    "clase_apunte": 9,
+# Columnas que se leen por nombre de cabecera: el orden de columnas del legado
+# ha cambiado entre exportaciones, así que no se usan posiciones fijas.
+APUNTES_COLUMNS = {
+    "id": "ID_Apunte",
+    "numero": "Numero_Apunte",
+    "fecha": "Fecha_Contable",
+    "descripcion": "Descripcion",
+    "numero_documento": "Numero_Documento",
+    "importe_total": "Importe_Total",
+    "validado": "Validado",
+    "anulado": "Anulado",
+    "clase_apunte": "Clase_Apunte",
 }
 
-LINEAS_COLS = {
-    "id_apunte": 0,   # ID_Apunte — clave de unión con la cabecera (col 0 de ambos ficheros)
-    "cuenta": 2,
-    "id_proyecto": 4,  # ID_Proyecto → cuenta analítica (code en account.analytic.account)
-    "descripcion": 5,
-    "importe": 6,
-    "tipo": 7,
+LINEAS_COLUMNS = {
+    "id_apunte": "ID_Apunte",
+    "cuenta": "Cuenta_Contable",
+    # ID_Proyecto → cuenta analítica (code en account.analytic.account)
+    "id_proyecto": "ID_Proyecto",
+    "descripcion": "Descripcion",
+    "importe": "Importe",
+    "tipo": "Tipo_Contable",
 }
 
 
@@ -792,8 +794,10 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
     @staticmethod
     def _cell(row, index):
-        """Valor de la celda o None si la fila es más corta que el índice."""
-        return row[index] if len(row) > index else None
+        """Valor de la celda o None si no existe la columna o la fila es corta."""
+        if index is None or len(row) <= index:
+            return None
+        return row[index]
 
     @staticmethod
     def _is_flag_set(value) -> bool:
@@ -803,6 +807,31 @@ class AiciaAccountImporterWizard(models.TransientModel):
         if isinstance(value, (int, float)):
             return value != 0
         return str(value or "").strip().lower() in FLAG_TRUE_VALUES
+
+    @staticmethod
+    def _column_indexes(ws, columns: dict, label: str, optional=()) -> dict:
+        """Devuelve la posición de cada columna lógica según la cabecera de la hoja.
+
+        Las claves de `optional` pueden faltar y devuelven None. Si falta otra
+        columna obligatoria, lanza UserError con los nombres que faltan.
+        """
+        first_row = next(ws.iter_rows(max_row=1, values_only=True), ())
+        positions = {
+            str(value or "").strip().lower(): index
+            for index, value in enumerate(first_row)
+        }
+        indexes = {}
+        missing = []
+        for key, header in columns.items():
+            indexes[key] = positions.get(header.lower())
+            if indexes[key] is None and key not in optional:
+                missing.append(header)
+        if missing:
+            raise UserError(
+                _("El archivo %(label)s no tiene las columnas: %(columns)s.")
+                % {"label": label, "columns": ", ".join(missing)}
+            )
+        return indexes
 
     @staticmethod
     def _select_worksheet(wb, header_name: str):
@@ -839,7 +868,12 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
         apuntes = {}
         filas_con_id = 0
-        c = APUNTES_COLS
+        c = self._column_indexes(
+            ws,
+            APUNTES_COLUMNS,
+            "Apuntes2025.xlsx",
+            optional=("importe_total", "clase_apunte"),
+        )
         for row in ws.iter_rows(min_row=2, values_only=True):
             id_apunte = self._cell(row, c["id"])
             if id_apunte is None:
@@ -916,7 +950,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
         ws = self._select_worksheet(wb, "ID_Apunte")
 
         lineas_by_apunte = defaultdict(list)
-        c = LINEAS_COLS
+        c = self._column_indexes(ws, LINEAS_COLUMNS, "Lineas_Apunte2025.xlsx")
         for row in ws.iter_rows(min_row=2, values_only=True):
             id_apunte = self._cell(row, c["id_apunte"])
             if id_apunte is None:
