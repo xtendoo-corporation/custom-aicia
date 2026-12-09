@@ -52,9 +52,9 @@
     <record id="pgc_rule_tmpl_135000000" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">135000000</field>
         <field name="old_name">OTROS INGRESOS A DISTRIBUIR VARIOS</field>
-        <field name="target_prefix">130</field>
-        <field name="target_label">EN LOS EE FF &quot;APORTACIONES DE LOS EQUIPOS DE INVESTIGACIÓN DE AICIA&quot;. FUNCIONA IGUAL QUE UNA CUENTA DE INGRESOS A DISTRIBUIR EN VARIOS EJERCICIOS. TE LO EXPLICO EN UN CORREO. EL EQUIPAMIENTO QUE SE ADQUIERE PARA LOS PROYECTOS SE ACTIVA TOMANDO COMO CONTRAPARTIDA ESTA CUENTA QUE LUEGO SE LLEVA A RESULTADO EN FUNCIÓN DE LA AMORTIZACIÓN DE DICHO EQUIPAMIENTO</field>
-        <field name="notes">130 : EN LOS EE FF &quot;APORTACIONES DE LOS EQUIPOS DE INVESTIGACIÓN DE AICIA&quot;. FUNCIONA IGUAL QUE UNA CUENTA DE INGRESOS A DISTRIBUIR EN VARIOS EJERCICIOS. TE LO EXPLICO EN UN CORREO. EL EQUIPAMIENTO QUE SE ADQUIERE PARA LOS PROYECTOS SE ACTIVA TOMANDO COMO CONTRAPARTIDA ESTA CUENTA QUE LUEGO SE LLEVA A RESULTADO EN FUNCIÓN DE LA AMORTIZACIÓN DE DICHO EQUIPAMIENTO</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">9</field>
     </record>
@@ -63,9 +63,9 @@
     <record id="pgc_rule_tmpl_135000223" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">135000223</field>
         <field name="old_name">CECEYU/DAÑO COMPOSITE LAMINAS</field>
-        <field name="target_prefix">130</field>
-        <field name="target_label">EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
-        <field name="notes">130 : EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">10</field>
     </record>
@@ -74,9 +74,9 @@
     <record id="pgc_rule_tmpl_135002455" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">135002455</field>
         <field name="old_name">SUBVENCION PROYECTO H2HENRY</field>
-        <field name="target_prefix">130</field>
-        <field name="target_label">EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
-        <field name="notes">130 : EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">11</field>
     </record>
@@ -85,9 +85,9 @@
     <record id="pgc_rule_tmpl_135002637" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">135002637</field>
         <field name="old_name">SUBVENCIÓN PROYECTO COOPCOSOL</field>
-        <field name="target_prefix">130</field>
-        <field name="target_label">EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
-        <field name="notes">130 : EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">12</field>
     </record>
@@ -96,9 +96,9 @@
     <record id="pgc_rule_tmpl_135002649" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">135002649</field>
         <field name="old_name">SUBENCIÓN PROYECTO ORIGAMI</field>
-        <field name="target_prefix">130</field>
-        <field name="target_label">EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
-        <field name="notes">130 : EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">13</field>
     </record>
@@ -107,9 +107,9 @@
     <record id="pgc_rule_tmpl_135002650" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">135002650</field>
         <field name="old_name">SUBVENCIÓN PROY STRATOLASER EU AIC</field>
-        <field name="target_prefix">130</field>
-        <field name="target_label">EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
-        <field name="notes">130 : EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">14</field>
     </record>
@@ -118,9 +118,9 @@
     <record id="pgc_rule_tmpl_135002651" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">135002651</field>
         <field name="old_name">COBRO SUBV PRY COURAGEOUS PDTE IMP</field>
-        <field name="target_prefix">130</field>
-        <field name="target_label">EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
-        <field name="notes">130 : EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">15</field>
     </record>
@@ -129,9 +129,9 @@
     <record id="pgc_rule_tmpl_135002653" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">135002653</field>
         <field name="old_name">SUBV AENA PENDIENTE DE IMPUTAR</field>
-        <field name="target_prefix">130</field>
-        <field name="target_label">EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
-        <field name="notes">130 : EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">16</field>
     </record>
@@ -140,9 +140,9 @@
     <record id="pgc_rule_tmpl_135002664" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">135002664</field>
         <field name="old_name">SUBV PROY 2664 IAPRL25 PDTE APLICA</field>
-        <field name="target_prefix">130</field>
-        <field name="target_label">EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
-        <field name="notes">130 : EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">17</field>
     </record>
@@ -151,9 +151,9 @@
     <record id="pgc_rule_tmpl_135002681" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">135002681</field>
         <field name="old_name">ING PROY METHCESFUEL SOCIOS</field>
-        <field name="target_prefix">130</field>
-        <field name="target_label">EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
-        <field name="notes">130 : EN LOS EE FF &quot;OTROS PASIVOS FINANCIEROS&quot;. SE ABONAN CON EL COBRO DE LA SUBVENCIÓN Y SE CARGAN POR LA PARTE DE SUBVENCIÓN IMPUTADA A INGRESOS</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">18</field>
     </record>
@@ -162,10 +162,10 @@
     <record id="pgc_rule_tmpl_13500234" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">13500234</field>
         <field name="old_name">REVISAR: NOMBRE SUBCUENTA ORIGEN 13500234</field>
-        <field name="target_prefix">130234</field>
-        <field name="target_label">REVISAR: NOMBRE CUENTA DESTINO 130234</field>
+        <field name="target_prefix">132000</field>
+        <field name="target_label">Otras subvenciones, donaciones y legados</field>
         <field name="create_target_account" eval="True"/>
-        <field name="notes">130234 (subcuenta destino creada automáticamente al aplicar)</field>
+        <field name="notes">132000 Otras subvenciones, donaciones y legados</field>
         <field name="status">draft</field>
         <field name="source_row">999</field>
     </record>
@@ -174,9 +174,9 @@
     <record id="pgc_rule_tmpl_208000100" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">208000100</field>
         <field name="old_name">MATERIAL MOBILIARIO (M)</field>
-        <field name="target_prefix">222/225</field>
-        <field name="target_label">INSTALACIONES TÉCNICAS/OTRAS INSTALACIONES</field>
-        <field name="notes">222/225 INSTALACIONES TÉCNICAS/OTRAS INSTALACIONES</field>
+        <field name="target_prefix">216000</field>
+        <field name="target_label">Mobiliario</field>
+        <field name="notes">216000 Mobiliario</field>
         <field name="status">manual</field>
         <field name="source_row">19</field>
     </record>
@@ -185,9 +185,9 @@
     <record id="pgc_rule_tmpl_208000200" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">208000200</field>
         <field name="old_name">MATERIAL INFORMÁTICO (EQUIPOS PROC</field>
-        <field name="target_prefix">227</field>
-        <field name="target_label">EQUIPOS PARA PROCESOS DE INFORMACIÓN</field>
-        <field name="notes">227 EQUIPOS PARA PROCESOS DE INFORMACIÓN</field>
+        <field name="target_prefix">217000</field>
+        <field name="target_label">Equipos para proceso de información</field>
+        <field name="notes">217000 Equipos para proceso de información</field>
         <field name="status">draft</field>
         <field name="source_row">20</field>
     </record>
@@ -196,9 +196,9 @@
     <record id="pgc_rule_tmpl_208000300" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">208000300</field>
         <field name="old_name">OTRO INVENTARIABLE (OTROS EQUIPOS)</field>
-        <field name="target_prefix">222/229</field>
-        <field name="target_label">OTRO INMOVILIZADO MATERIAL</field>
-        <field name="notes">222/229 OTRO INMOVILIZADO MATERIAL</field>
+        <field name="target_prefix">219000</field>
+        <field name="target_label">Otro inmovilizado material</field>
+        <field name="notes">219000 Otro inmovilizado material</field>
         <field name="status">manual</field>
         <field name="source_row">21</field>
     </record>
@@ -207,9 +207,9 @@
     <record id="pgc_rule_tmpl_215000000" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">215000000</field>
         <field name="old_name">APLICACIONES INFORMATICAS</field>
-        <field name="target_prefix">215</field>
-        <field name="target_label">215</field>
-        <field name="notes">215</field>
+        <field name="target_prefix">206000</field>
+        <field name="target_label">Aplicaciones informáticas</field>
+        <field name="notes">206000 Aplicaciones informáticas</field>
         <field name="status">draft</field>
         <field name="source_row">22</field>
     </record>
@@ -218,9 +218,9 @@
     <record id="pgc_rule_tmpl_280000100" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">280000100</field>
         <field name="old_name">AMORTIZACIÓN MOBILIARIO</field>
-        <field name="target_prefix">2826/2829</field>
-        <field name="target_label">AMORT ACUM MOBILIARIO/OTRO INMOV (BIBLIOGRÁFICO)</field>
-        <field name="notes">2826/2829 AMORT ACUM MOBILIARIO/OTRO INMOV (BIBLIOGRÁFICO)</field>
+        <field name="target_prefix">281600</field>
+        <field name="target_label">Amortización acumulada de mobiliario</field>
+        <field name="notes">281600 Amortización acumulada de mobiliario</field>
         <field name="status">manual</field>
         <field name="source_row">23</field>
     </record>
@@ -229,9 +229,9 @@
     <record id="pgc_rule_tmpl_280000200" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">280000200</field>
         <field name="old_name">AMORTIZACIÓN MATERIAL INFORMÁTICO</field>
-        <field name="target_prefix">2827</field>
-        <field name="target_label">AMORT ACUM EQUIPOS PROCESOS INFORMAC</field>
-        <field name="notes">2827 AMORT ACUM EQUIPOS PROCESOS INFORMAC</field>
+        <field name="target_prefix">281700</field>
+        <field name="target_label">Amortización acumulada de equipos para proceso de información</field>
+        <field name="notes">281700 Amortización acumulada de equipos para proceso de información</field>
         <field name="status">draft</field>
         <field name="source_row">24</field>
     </record>
@@ -240,9 +240,9 @@
     <record id="pgc_rule_tmpl_280000300" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">280000300</field>
         <field name="old_name">AMORTIZACIÓN OTRO INMOVILIZADO</field>
-        <field name="target_prefix">2822/2825</field>
-        <field name="target_label">AMORT ACUMU OTRAS INSTALACIONES</field>
-        <field name="notes">2822/2825 AMORT ACUMU OTRAS INSTALACIONES</field>
+        <field name="target_prefix">281900</field>
+        <field name="target_label">Amortización acumulada de otro inmovilizado material</field>
+        <field name="notes">281900 Amortización acumulada de otro inmovilizado material</field>
         <field name="status">manual</field>
         <field name="source_row">25</field>
     </record>
@@ -5166,9 +5166,9 @@
     <record id="pgc_rule_tmpl_472000000" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">472000000</field>
         <field name="old_name">H.P. DEUDORA POR RETENCIONES ING.</field>
-        <field name="target_prefix">473</field>
-        <field name="target_label">HDA PUB RETENCIONES E INGRESOS A CUENTA</field>
-        <field name="notes">473 HDA PUB RETENCIONES E INGRESOS A CUENTA</field>
+        <field name="target_prefix">473000</field>
+        <field name="target_label">Hacienda Pública, retenciones y pagos a cuenta</field>
+        <field name="notes">473000 Hacienda Pública, retenciones y pagos a cuenta</field>
         <field name="status">draft</field>
         <field name="source_row">473</field>
     </record>
@@ -5177,9 +5177,9 @@
     <record id="pgc_rule_tmpl_473000000" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">473000000</field>
         <field name="old_name">H.P. IVA SOPORTADO</field>
-        <field name="target_prefix">4700</field>
-        <field name="target_label">HDA PUB DEUDORA POR IVA</field>
-        <field name="notes">4700 HDA PUB DEUDORA POR IVA</field>
+        <field name="target_prefix">472000</field>
+        <field name="target_label">Hacienda Pública. IVA soportado</field>
+        <field name="notes">472000 Hacienda Pública. IVA soportado</field>
         <field name="status">draft</field>
         <field name="source_row">474</field>
     </record>
@@ -5188,9 +5188,9 @@
     <record id="pgc_rule_tmpl_474000000" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">474000000</field>
         <field name="old_name">H.P. DEUDOR POR IVA</field>
-        <field name="target_prefix">4745</field>
-        <field name="target_label">CREDITOS POR PÉRDIDAS A COMPENSAR. EN BALANCE ACTIVOS POR IMPUESTOS DIFERIDOS</field>
-        <field name="notes">4745 CREDITOS POR PÉRDIDAS A COMPENSAR. EN BALANCE ACTIVOS POR IMPUESTOS DIFERIDOS</field>
+        <field name="target_prefix">470000</field>
+        <field name="target_label">Hacienda Pública, deudora por IVA</field>
+        <field name="notes">470000 Hacienda Pública, deudora por IVA</field>
         <field name="status">draft</field>
         <field name="source_row">475</field>
     </record>
@@ -5199,9 +5199,9 @@
     <record id="pgc_rule_tmpl_475000000" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">475000000</field>
         <field name="old_name">H.P. ACREEDORA</field>
-        <field name="target_prefix">4751</field>
-        <field name="target_label">HDA PUB ACREEDORA POR RETENCIONES PRACTICADAS</field>
-        <field name="notes">4751 HDA PUB ACREEDORA POR RETENCIONES PRACTICADAS</field>
+        <field name="target_prefix">475100</field>
+        <field name="target_label">Hacienda Pública, acreedora por retenciones practicadas</field>
+        <field name="notes">475100 Hacienda Pública, acreedora por retenciones practicadas</field>
         <field name="status">draft</field>
         <field name="source_row">476</field>
     </record>
@@ -5210,9 +5210,9 @@
     <record id="pgc_rule_tmpl_475000200" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">475000200</field>
         <field name="old_name">HDA PÚB ACREED IMPUESTO DE SOCIEDA</field>
-        <field name="target_prefix">4709</field>
-        <field name="target_label">HDA PUB DEUDORA POR DEVOLUC IMPUESTOS</field>
-        <field name="notes">4709 HDA PUB DEUDORA POR DEVOLUC IMPUESTOS</field>
+        <field name="target_prefix">475200</field>
+        <field name="target_label">Hacienda Pública, acreedora por impuesto sobre sociedades</field>
+        <field name="notes">475200 Hacienda Pública, acreedora por impuesto sobre sociedades</field>
         <field name="status">draft</field>
         <field name="source_row">477</field>
     </record>
@@ -5221,9 +5221,9 @@
     <record id="pgc_rule_tmpl_478000000" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">478000000</field>
         <field name="old_name">H.P. IVA REPERCUTIDO</field>
-        <field name="target_prefix">4750</field>
-        <field name="target_label">HDA PUB ACREEDORA POR IVA</field>
-        <field name="notes">4750 HDA PUB ACREEDORA POR IVA</field>
+        <field name="target_prefix">477000</field>
+        <field name="target_label">Hacienda Pública. IVA repercutido</field>
+        <field name="notes">477000 Hacienda Pública. IVA repercutido</field>
         <field name="status">draft</field>
         <field name="source_row">478</field>
     </record>
@@ -5232,9 +5232,9 @@
     <record id="pgc_rule_tmpl_479000000" model="aicia.account.pgc.recode.rule.template">
         <field name="old_code">479000000</field>
         <field name="old_name">H.P. ACREEDOR POR IVA</field>
-        <field name="target_prefix">4750</field>
-        <field name="target_label">HDA PUB ACREEDORA POR IVA</field>
-        <field name="notes">4750 HDA PUB ACREEDORA POR IVA</field>
+        <field name="target_prefix">475000</field>
+        <field name="target_label">Hacienda Pública, acreedora por IVA</field>
+        <field name="notes">475000 Hacienda Pública, acreedora por IVA</field>
         <field name="status">draft</field>
         <field name="source_row">479</field>
     </record>
@@ -16534,5 +16534,45 @@
         <field name="notes">778 INGRESOS EXTRAORDINARIOS</field>
         <field name="status">draft</field>
         <field name="source_row">1506</field>
+    </record>
+
+    <record id="pgc_rule_tmpl_208000000" model="aicia.account.pgc.recode.rule.template">
+        <field name="old_code">208000000</field>
+        <field name="old_name">MATERIAL MOBILIARIO ANTIGUO</field>
+        <field name="target_prefix">216000</field>
+        <field name="target_label">Mobiliario</field>
+        <field name="notes">216000 Mobiliario</field>
+        <field name="status">draft</field>
+        <field name="source_row">0</field>
+    </record>
+
+    <record id="pgc_rule_tmpl_212000000" model="aicia.account.pgc.recode.rule.template">
+        <field name="old_code">212000000</field>
+        <field name="old_name">PATENTES</field>
+        <field name="target_prefix">203000</field>
+        <field name="target_label">Propiedad industrial</field>
+        <field name="notes">203000 Propiedad industrial</field>
+        <field name="status">draft</field>
+        <field name="source_row">0</field>
+    </record>
+
+    <record id="pgc_rule_tmpl_472000100" model="aicia.account.pgc.recode.rule.template">
+        <field name="old_code">472000100</field>
+        <field name="old_name">H.P. DEUDORA POR IMPUESTO SOCIEDADES</field>
+        <field name="target_prefix">473000</field>
+        <field name="target_label">Hacienda Pública, retenciones y pagos a cuenta</field>
+        <field name="notes">473000 Hacienda Pública, retenciones y pagos a cuenta</field>
+        <field name="status">draft</field>
+        <field name="source_row">0</field>
+    </record>
+
+    <record id="pgc_rule_tmpl_477000000" model="aicia.account.pgc.recode.rule.template">
+        <field name="old_code">477000000</field>
+        <field name="old_name">SEGURIDAD SOCIAL ACREEDORA</field>
+        <field name="target_prefix">475100</field>
+        <field name="target_label">Hacienda Pública, acreedora por retenciones practicadas</field>
+        <field name="notes">475100 Hacienda Pública, acreedora por retenciones practicadas</field>
+        <field name="status">draft</field>
+        <field name="source_row">0</field>
     </record>
 </odoo>

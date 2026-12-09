@@ -60,8 +60,14 @@ Los códigos de cuenta tienen **9 dígitos** en el sistema legado y se dividen a
 | 4 últimos            | **Código AICIA** del contacto de la línea | contacto con el código `3495`|
 
 - No hay cuentas colectivas, ni redirección de grupos, ni búsqueda por prefijo:
-  si no existe la cuenta de 6 dígitos, el asiento da error y el código se añade
-  al **Mapeo de cuentas** (sin destino) para poder asignarle una cuenta.
+  si no existe la cuenta de 6 dígitos, se aplica el modo de cuenta que falte
+  (por defecto se crea; también puede ser cuenta de reserva o error).
+- **Subvenciones pendientes de imputar (grupo 135):** no van a `135000`, que en el
+  PGC de Odoo son diferencias de conversión. Las líneas con `ID_Proyecto` distinto
+  de 0 van a **132000** (Otras subvenciones) y el proyecto se registra en
+  analítica. Las líneas del proyecto general de AICIA (`ID_Proyecto` 0, cuenta
+  analítica propia) van a **137100** (Ingresos fiscales a distribuir). Decisión del
+  contable.
 - El código se define en el contacto, pestaña **Códigos AICIA**. Un contacto
   puede tener varios códigos. El código es **único por tipo de tercero**:
   el `495` de un empleado y el `495` de un proveedor son contactos distintos.

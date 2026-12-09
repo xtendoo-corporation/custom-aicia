@@ -58,8 +58,13 @@ except ImportError:
 #      contable algunas cuentas de los grupos de tercero no llevan contacto (p. ej.
 #      las generales con código 0). No se busca contacto ni se avisa. Las reglas de
 #      9 dígitos con "use_full_code" se importan con los 9 dígitos como cuenta.
-#    - No se redirigen grupos ni se usan cuentas colectivas. Solo existe el
-#      mapeo manual opcional (aicia.account.importer.account.mapping).
+#    - Subvenciones pendientes de imputar (grupo 135): no van a 135000 (diferencias
+#      de conversión en el PGC de Odoo). Proyecto 0 (general AICIA) → 137100; resto
+#      de proyectos → 132000. El proyecto va en analítica. Ver SUBSIDY_ACCOUNT_*.
+#    - Cuentas destino: las reglas de aicia.account.pgc.recode.rule (módulo
+#      aicia_account_pgc_recode) son la fuente única. Sin regla, 5 + "0".
+#    - No se redirigen el resto de grupos ni se usan cuentas colectivas. Solo existe
+#      el mapeo manual opcional (aicia.account.importer.account.mapping).
 #    - Los importes están en CÉNTIMOS; se suman como enteros para comprobar el
 #      cuadre. El total de un asiento es siempre la suma de sus líneas.
 #    - Tipo_Contable "D" → debit; "H" → credit; otro valor es un error.
@@ -73,6 +78,25 @@ ACCOUNT_PREFIX_LENGTH = 5
 ACCOUNT_CODE_LENGTH = 6
 # Código AICIA del contacto = últimos dígitos de la cuenta legada
 PARTNER_CODE_LENGTH = 4
+# Subvenciones pendientes de imputar (grupo legado 135). El PGC de Odoo no tiene una
+# subcuenta por subvención: la cuenta depende del proyecto de la línea. ID_Proyecto 0
+# es el proyecto general de AICIA (cuenta analítica propia), no la ausencia de
+# proyecto; el resto de proyectos se registra en analítica con su propio código.
+SUBSIDY_LEGACY_GROUP = "135"
+SUBSIDY_ACCOUNT_SPECIFIC_PROJECT = "132000"
+SUBSIDY_ACCOUNT_GENERAL_PROJECT = "137100"
+# Nóminas (Numero_Documento "NO-"): se contabilizan con cuentas generales y sin
+# socio, como en el asiento de referencia de Odoo. Bruto = 610 + 611; la
+# Seguridad Social de la empresa (617) va a 642; el neto pendiente (banco 572)
+# va a 465; IRPF (475) y Seguridad Social acreedora (477) a 475100 y 476000.
+PAYROLL_ACCOUNT_BY_GROUP = {
+    "610": "640000",
+    "611": "640000",
+    "617": "642000",
+    "572": "465000",
+    "475": "475100",
+    "477": "476000",
+}
 # Líneas que se loguean por cada motivo/tipo al resolver el contacto
 PARTNER_LOG_SAMPLES = 5
 # Tipo de tercero de cada grupo de cuentas (3 primeros dígitos de la cuenta
@@ -992,6 +1016,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 missing_partners,
                 account_mapping,
                 runtime=runtime,
+                is_nomina=is_nomina,
             )
             if error:
                 errors.append(error)
@@ -1112,6 +1137,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
         missing_partners: dict,
         account_mapping: dict = None,
         runtime: dict | None = None,
+        is_nomina: bool = False,
     ) -> tuple:
         """Construye el dict de valores para una account.move.line.
 
@@ -1129,25 +1155,36 @@ class AiciaAccountImporterWizard(models.TransientModel):
             return None, linea["error"], None
 
         legacy_account_code = linea["cuenta"]
+        payroll_code = None
+        if is_nomina:
+            payroll_code = self._payroll_account_code(legacy_account_code)
 
+        id_proyecto = linea.get("id_proyecto")
         account, origin = self._resolve_account(
             legacy_account_code,
             missing_accounts,
             account_mapping,
             runtime=runtime,
+            id_proyecto=id_proyecto,
+            target_code=payroll_code,
         )
         if not account:
             return None, _(
                 "Cuenta '%(account)s' no encontrada en el plan contable "
                 "(cuenta legada: %(legacy)s)."
             ) % {
-                "account": self._target_account_code(legacy_account_code, runtime),
+                "account": payroll_code
+                or self._target_account_code(legacy_account_code, runtime, id_proyecto),
                 "legacy": legacy_account_code,
             }, None
 
         partner = None
         warning_msg = None
-        partner_type = PARTNER_TYPE_BY_ACCOUNT_GROUP.get(legacy_account_code[:3])
+        partner_type = (
+            None
+            if payroll_code
+            else PARTNER_TYPE_BY_ACCOUNT_GROUP.get(legacy_account_code[:3])
+        )
         if not partner_type:
             self._log_partner_decision(
                 runtime, "sin_tipo", None, None, legacy_account_code, None
@@ -1189,7 +1226,6 @@ class AiciaAccountImporterWizard(models.TransientModel):
         # ID_Proyecto=0 es un proyecto válido ([0] AICIA), por lo que se debe
         # distinguir explícitamente de la ausencia de valor (None).
         analytic_distribution = {}
-        id_proyecto = linea.get("id_proyecto")
         if id_proyecto is not None:
             runtime = runtime or {}
             analytic = runtime.get("analytic_by_code", {}).get(str(id_proyecto))
@@ -1296,12 +1332,58 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 rules = runtime["no_partner_rules"] = self._load_no_partner_rules()
         return self._match_no_partner_rule(code, rules)
 
-    def _target_account_code(self, legacy_code, runtime=None):
-        """Código de la cuenta de Odoo: 9 dígitos si la regla lo pide, si no 5 + "0"."""
+    def _target_account_code(self, legacy_code, runtime=None, id_proyecto=None):
+        """Código de la cuenta de Odoo de una línea.
+
+        Subvenciones (grupo 135): cuenta fija según tenga proyecto. Resto: 9 dígitos
+        si la regla lo pide, si no 5 + "0".
+        """
+        if self._is_subsidy_line(legacy_code):
+            return self._subsidy_account_code(id_proyecto)
+        recode_target = self._recode_targets(runtime).get(legacy_code)
+        if recode_target:
+            return recode_target
         rule = self._no_partner_rule(legacy_code, runtime)
         if rule and rule["full"]:
             return legacy_code
         return self._odoo_account_code(legacy_code)
+
+    def _recode_targets(self, runtime: dict | None = None) -> dict:
+        """Cuenta destino (6 dígitos) por código legado, según las reglas PGC.
+
+        Usa las reglas de la compañía que no están descartadas y tienen una cuenta
+        destino de 6 dígitos. Las reglas sin destino válido no se aplican.
+        """
+        if runtime is not None and "recode_targets" in runtime:
+            return runtime["recode_targets"]
+        rules = self.env["aicia.account.pgc.recode.rule"].search(
+            [
+                ("company_id", "=", self.env.company.id),
+                ("status", "!=", "discarded"),
+                ("proposed_code", "!=", False),
+            ]
+        )
+        targets = {rule.old_code: rule.proposed_code for rule in rules}
+        if runtime is not None:
+            runtime["recode_targets"] = targets
+        return targets
+
+    @staticmethod
+    def _payroll_account_code(legacy_code: str) -> str | None:
+        """Cuenta general de nómina para el grupo legado, o None si no es de nómina."""
+        return PAYROLL_ACCOUNT_BY_GROUP.get(str(legacy_code or "")[:3])
+
+    @staticmethod
+    def _is_subsidy_line(legacy_code: str) -> bool:
+        return str(legacy_code or "").startswith(SUBSIDY_LEGACY_GROUP)
+
+    @staticmethod
+    def _subsidy_account_code(id_proyecto) -> str:
+        """Cuenta de una subvención según su proyecto. ID_Proyecto 0 = general AICIA."""
+        is_general_project = str(id_proyecto or "").strip() in ("", "0")
+        if is_general_project:
+            return SUBSIDY_ACCOUNT_GENERAL_PROJECT
+        return SUBSIDY_ACCOUNT_SPECIFIC_PROJECT
 
     @staticmethod
     def _odoo_account_code(legacy_code: str) -> str:
@@ -1338,10 +1420,15 @@ class AiciaAccountImporterWizard(models.TransientModel):
         missing_accounts: set = None,
         account_mapping: dict = None,
         runtime: dict | None = None,
+        id_proyecto=None,
     ):
         """Cuenta Odoo para un código legado de 9 dígitos (ver _resolve_account)."""
         return self._resolve_account(
-            code, missing_accounts, account_mapping, runtime=runtime
+            code,
+            missing_accounts,
+            account_mapping,
+            runtime=runtime,
+            id_proyecto=id_proyecto,
         )[0]
 
     def _resolve_account(
@@ -1350,6 +1437,8 @@ class AiciaAccountImporterWizard(models.TransientModel):
         missing_accounts: set = None,
         account_mapping: dict = None,
         runtime: dict | None = None,
+        id_proyecto=None,
+        target_code: str | None = None,
     ):
         """Devuelve (cuenta, origen) para un código legado de 9 dígitos.
 
@@ -1357,7 +1446,8 @@ class AiciaAccountImporterWizard(models.TransientModel):
           1. Mapeo manual del usuario (opcional): exacto o por prefijo → "mapped".
           2. Cuenta de Odoo cuyo código son los 5 primeros dígitos más un "0"
              → "found". Si la cuenta tiene una regla "sin socio" con 9 dígitos,
-             la cuenta de Odoo es el código legado completo.
+             la cuenta de Odoo es el código legado completo. Las subvenciones
+             (grupo 135) usan la cuenta fija según ``id_proyecto``.
           3. Si no existe, según ``missing_account_mode``:
              - "create": se crea la cuenta → "created".
              - "fallback": se usa la cuenta de reserva → "fallback".
@@ -1375,7 +1465,9 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
         rule = self._no_partner_rule(code, runtime)
         full = bool(rule and rule["full"])
-        account_code = self._target_account_code(code, runtime)
+        account_code = target_code or self._target_account_code(
+            code, runtime, id_proyecto
+        )
         account = self._get_exact_account_by_code(account_code, runtime=runtime)
         if account:
             return account, "found"

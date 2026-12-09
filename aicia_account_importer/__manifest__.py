@@ -5,7 +5,7 @@
     "author": "Xtendoo",
     "category": "Accounting",
     "version": "19.0.2.1.0",
-    "depends": ["account", "aicia_account_menu"],
+    "depends": ["account", "aicia_account_menu", "aicia_account_pgc_recode"],
     "license": "AGPL-3",
     "application": True,
     "description": """
