@@ -1516,6 +1516,63 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         with self.assertRaises(UserError):
             wizard.action_import()
 
+    def test_import_reads_sheet_by_header_when_not_first(self):
+        """La hoja de apuntes se localiza por su cabecera, no por su posición."""
+        import openpyxl
+
+        wb = openpyxl.Workbook()
+        wb.active.title = "Resumen"
+        wb.active.append(["Total", 1])
+        ws = wb.create_sheet("Apuntes")
+        ws.append([
+            "ID_Apunte", "Numero_Apunte", "Fecha_Contable", "Fecha_Introduccion",
+            "Descripcion", "Numero_Documento", "Importe_Total", "Validado",
+            "Anulado", "Clase_Apunte",
+        ])
+        ws.append([5, 510, 20250115, None, "Hoja segunda", "DOC", 0, True, False, "R"])
+        buf = BytesIO()
+        wb.save(buf)
+        lineas = self._make_lineas_xlsx([
+            [5, 1, "610000495", 0, 0, "Test", 10000, "D"],
+            [5, 2, "572000001", 0, 0, "Test", 10000, "H"],
+        ])
+        wizard = self._make_wizard(
+            file_apuntes=self._enc(buf.getvalue()),
+            file_lineas=self._enc(lineas),
+        )
+        wizard.action_import()
+        self.assertTrue(self._find_move_by_legacy_number("510"))
+
+    def test_import_accepts_textual_flags(self):
+        """Validado y Anulado en texto (VERDADERO/FALSO, 0/1) se interpretan bien."""
+        apuntes_rows = [
+            [7, 700, 20250115, None, "Texto", "DOC", 0, "VERDADERO", "FALSO", "R"],
+            [8, 800, 20250115, None, "No validado", "DOC", 0, "0", "FALSO", "R"],
+        ]
+        lineas_rows = [
+            [7, 1, "610000495", 0, 0, "Test", 10000, "D"],
+            [7, 2, "572000001", 0, 0, "Test", 10000, "H"],
+            [8, 1, "610000495", 0, 0, "Test", 10000, "D"],
+            [8, 2, "572000001", 0, 0, "Test", 10000, "H"],
+        ]
+        self._import(apuntes_rows, lineas_rows, skip_anulados=True)
+        self.assertTrue(self._find_move_by_legacy_number("700"))
+        self.assertFalse(self._find_move_by_legacy_number("800"))
+
+    def test_no_valid_entries_error_names_sheet(self):
+        """El error indica la hoja leída y cuántas filas tenían ID_Apunte."""
+        apuntes = self._make_apuntes_xlsx([
+            [9, 900, 20250115, None, "No validado", "DOC", 0, 0, 0, "R"],
+        ])
+        wizard = self._make_wizard(
+            file_apuntes=self._enc(apuntes),
+            file_lineas=self._enc(self._make_lineas_xlsx([])),
+        )
+        with self.assertRaisesRegex(
+            UserError, "Hoja leída: 'Apuntes'.*filas con ID_Apunte: 1"
+        ):
+            wizard.action_import()
+
     def test_import_no_lines_for_entry_is_error(self):
         """Asiento válido sin líneas en Lineas_Apunte → error en log."""
         wizard = self._import(

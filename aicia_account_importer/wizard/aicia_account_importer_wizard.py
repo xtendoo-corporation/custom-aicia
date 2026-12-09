@@ -126,6 +126,8 @@ PARTNER_TYPE_LABELS = {
 }
 
 # Índices de columnas en cada hoja (0-based, según análisis del Excel real)
+FLAG_TRUE_VALUES = {"1", "-1", "true", "verdadero", "v", "sí", "si", "s", "yes", "x"}
+
 APUNTES_COLS = {
     "id": 0,
     "numero": 1,
@@ -794,6 +796,28 @@ class AiciaAccountImporterWizard(models.TransientModel):
         return row[index] if len(row) > index else None
 
     @staticmethod
+    def _is_flag_set(value) -> bool:
+        """Interpreta una marca Sí/No del legado: booleano, número o texto."""
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return value != 0
+        return str(value or "").strip().lower() in FLAG_TRUE_VALUES
+
+    @staticmethod
+    def _select_worksheet(wb, header_name: str):
+        """Devuelve la hoja cuya primera fila contiene header_name.
+
+        Si ninguna hoja tiene esa cabecera, usa la primera hoja del libro.
+        """
+        for ws in wb.worksheets:
+            first_row = next(ws.iter_rows(max_row=1, values_only=True), ())
+            headers = {str(value or "").strip().lower() for value in first_row}
+            if header_name.lower() in headers:
+                return ws
+        return wb.worksheets[0]
+
+    @staticmethod
     def _to_cents(value) -> int:
         """Convierte un importe del Excel (céntimos) a entero.
 
@@ -811,14 +835,16 @@ class AiciaAccountImporterWizard(models.TransientModel):
         Solo incluye apuntes Validado=True y Anulado=False (si skip_anulados).
         """
         wb = self._open_workbook(content, "Apuntes2025.xlsx")
-        ws = wb.worksheets[0]
+        ws = self._select_worksheet(wb, "ID_Apunte")
 
         apuntes = {}
+        filas_con_id = 0
         c = APUNTES_COLS
         for row in ws.iter_rows(min_row=2, values_only=True):
             id_apunte = self._cell(row, c["id"])
             if id_apunte is None:
                 continue
+            filas_con_id += 1
             try:
                 id_apunte = int(float(id_apunte))
             except (ValueError, TypeError):
@@ -827,9 +853,9 @@ class AiciaAccountImporterWizard(models.TransientModel):
             validado = self._cell(row, c["validado"])
             anulado = self._cell(row, c["anulado"])
 
-            if not validado:
+            if not self._is_flag_set(validado):
                 continue
-            if self.skip_anulados and anulado:
+            if self.skip_anulados and self._is_flag_set(anulado):
                 continue
 
             numero_raw = self._cell(row, c["numero"])
@@ -870,8 +896,10 @@ class AiciaAccountImporterWizard(models.TransientModel):
             raise UserError(
                 _(
                     "El archivo Apuntes2025.xlsx no contiene asientos válidos "
-                    "(Validado=True, Anulado=False)."
+                    "(Validado=True, Anulado=False). Hoja leída: '%(hoja)s', "
+                    "filas con ID_Apunte: %(filas)s."
                 )
+                % {"hoja": ws.title, "filas": filas_con_id}
             )
         return apuntes
 
@@ -885,7 +913,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
         el motivo en "error" y hacen fallar el asiento al que pertenecen.
         """
         wb = self._open_workbook(content, "Lineas_Apunte2025.xlsx")
-        ws = wb.worksheets[0]
+        ws = self._select_worksheet(wb, "ID_Apunte")
 
         lineas_by_apunte = defaultdict(list)
         c = LINEAS_COLS
