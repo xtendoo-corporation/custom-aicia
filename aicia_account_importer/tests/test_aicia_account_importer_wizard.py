@@ -1072,7 +1072,33 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertEqual(pending.code, "777")
         self.assertEqual(pending.legacy_account_code, "400000777")
         self.assertEqual(pending.line_count, 1)
+        self.assertEqual(pending.line_descriptions, "Proveedor")
         self.assertFalse(wizard.pending_account_ids)
+
+    def test_pending_partner_shows_distinct_line_descriptions(self):
+        """Hasta tres descripciones distintas, sin repetir, como pista del tercero."""
+        self._ensure_basic_accounts()
+        self._ensure_account("400000", "Proveedores", "liability_payable")
+        self._ensure_account("600000", "Compras test", "expense")
+        apuntes, lineas = [], []
+        descriptions = [
+            "SR.PRIETO/RYANAIR", "SR.PRIETO/RYANAIR", "RYANAIR/VUELO", "", "C", "D"
+        ]
+        for index, description in enumerate(descriptions, start=1):
+            apuntes.append(
+                [index, 100 + index, 20250115, None, "Compra", "DOC", 1000, True,
+                 False, "R"]
+            )
+            lineas.append([index, 1, "600000001", 0, 0, "Compra", 1000, "D"])
+            lineas.append([index, 2, "400000777", 0, 0, description, 1000, "H"])
+        wizard = self._wizard_with_files(apuntes, lineas)
+        wizard.action_analyze()
+
+        pending = wizard.pending_partner_ids
+        self.assertEqual(pending.line_count, 6)
+        self.assertEqual(
+            pending.line_descriptions, "SR.PRIETO/RYANAIR | RYANAIR/VUELO | C"
+        )
 
     def test_chosen_partner_gets_the_code_and_the_move_is_imported(self):
         self._ensure_basic_accounts()

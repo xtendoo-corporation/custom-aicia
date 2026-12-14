@@ -132,6 +132,8 @@ PARTNER_MAIN_ACCOUNT_BY_GROUP = {
 }
 # Cuentas legadas de ejemplo que se muestran por cada subcuenta pendiente
 PENDING_LEGACY_SAMPLES = 5
+# Descripciones de línea distintas que se muestran por cada socio pendiente
+PENDING_DESCRIPTION_SAMPLES = 3
 # Tipos de tercero obligatorios: un apunte con proveedor o cliente sin socio no se
 # importa (no sabemos a quién compramos o vendemos). Se pueden resolver por nombre.
 PARTNER_REQUIRED_TYPES = {"supplier", "customer"}
@@ -706,7 +708,9 @@ class AiciaAccountImporterWizard(models.TransientModel):
                     runtime,
                 )
                 if not payroll_code:
-                    self._collect_pending_partner(partners, legacy_code, runtime)
+                    self._collect_pending_partner(
+                        partners, legacy_code, linea.get("descripcion"), runtime
+                    )
         self._write_pending(accounts, partners, runtime)
 
     def _collect_pending_account(
@@ -723,7 +727,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
         entry["legacy_codes"].add(legacy_code)
         entry["lines"] += 1
 
-    def _collect_pending_partner(self, partners, legacy_code, runtime):
+    def _collect_pending_partner(self, partners, legacy_code, description, runtime):
         partner_type = PARTNER_TYPE_BY_ACCOUNT_GROUP.get(legacy_code[:3])
         if partner_type not in PARTNER_REQUIRED_TYPES:
             return
@@ -738,9 +742,18 @@ class AiciaAccountImporterWizard(models.TransientModel):
         if partner:
             return
         entry = partners.setdefault(
-            (partner_type, code), {"legacy_account_code": legacy_code, "lines": 0}
+            (partner_type, code),
+            {"legacy_account_code": legacy_code, "lines": 0, "descriptions": []},
         )
         entry["lines"] += 1
+        # Pista para elegir el socio a mano: la descripción suele llevar su nombre
+        description = (description or "").strip()
+        if (
+            description
+            and description not in entry["descriptions"]
+            and len(entry["descriptions"]) < PENDING_DESCRIPTION_SAMPLES
+        ):
+            entry["descriptions"].append(description)
 
     def _write_pending(self, accounts, partners, runtime):
         """Sustituye las listas de pendientes conservando lo que puso el usuario."""
@@ -779,6 +792,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 "code": code,
                 "legacy_account_code": entry["legacy_account_code"],
                 "line_count": entry["lines"],
+                "line_descriptions": " | ".join(entry["descriptions"]),
                 "partner_id": previous_partners.get((partner_type, code), False)
                 and previous_partners[(partner_type, code)].id,
             }

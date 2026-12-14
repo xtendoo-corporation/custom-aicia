@@ -63,4 +63,9 @@ class AiciaAccountImporterPendingPartner(models.TransientModel):
     code = fields.Char(string="Código AICIA", required=True, readonly=True)
     legacy_account_code = fields.Char(string="Cuenta legada", readonly=True)
     line_count = fields.Integer(string="Líneas", readonly=True)
+    line_descriptions = fields.Char(
+        string="Descripción de las líneas",
+        readonly=True,
+        help="Descripciones del fichero; suelen llevar el nombre del tercero.",
+    )
     partner_id = fields.Many2one("res.partner", string="Socio")

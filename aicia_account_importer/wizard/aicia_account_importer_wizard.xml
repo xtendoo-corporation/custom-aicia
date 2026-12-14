@@ -117,6 +117,7 @@
                                 <field name="partner_type"/>
                                 <field name="code"/>
                                 <field name="legacy_account_code"/>
+                                <field name="line_descriptions"/>
                                 <field name="partner_id"/>
                                 <field name="line_count"/>
                             </list>
