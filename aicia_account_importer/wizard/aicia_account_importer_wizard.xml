@@ -78,13 +78,50 @@
                     <group string="Configuración de importación">
                         <field name="move_state"/>
                         <field name="skip_anulados"/>
-                        <field name="missing_account_mode"/>
-                        <field name="fallback_account_id"
-                               invisible="missing_account_mode != 'fallback'"
-                               required="missing_account_mode == 'fallback'"/>
                     </group>
                 </group>
+                <field name="unnamed_account_count" invisible="1"/>
+                <div class="alert alert-warning" role="alert"
+                     invisible="state != 'review' or not unnamed_account_count">
+                    Hay <field name="unnamed_account_count" readonly="1" class="oe_inline"/>
+                    subcuentas sin nombre. Escribe su nombre en la pestaña
+                    <strong>Pendientes</strong> para poder importar.
+                </div>
                 <notebook>
+                    <!-- Pestaña Pendientes: resultado del análisis previo -->
+                    <page string="Pendientes" name="pending" invisible="state != 'review'">
+                        <p style="color: #555;">
+                            Subcuentas que no existen en Odoo. Las que tienen nombre del
+                            sistema legado se crean solas al importar; escribe el nombre de
+                            las demás y revisa el tipo propuesto.
+                        </p>
+                        <field name="pending_account_ids" nolabel="1">
+                            <list editable="bottom" create="0" delete="0"
+                                  decoration-warning="not name">
+                                <field name="code"/>
+                                <field name="name" placeholder="Nombre de la subcuenta"/>
+                                <field name="account_type"/>
+                                <field name="name_source"/>
+                                <field name="legacy_codes"/>
+                                <field name="line_count"/>
+                            </list>
+                        </field>
+                        <p style="color: #555; margin-top: 12px;">
+                            Proveedores y clientes cuyo código AICIA no tiene socio. Elige el
+                            socio y se le guardará el código; si no lo eliges, sus apuntes no
+                            se importan.
+                        </p>
+                        <field name="pending_partner_ids" nolabel="1">
+                            <list editable="bottom" create="0" delete="0"
+                                  decoration-warning="not partner_id">
+                                <field name="partner_type"/>
+                                <field name="code"/>
+                                <field name="legacy_account_code"/>
+                                <field name="partner_id"/>
+                                <field name="line_count"/>
+                            </list>
+                        </field>
+                    </page>
                     <!-- Pestaña Resumen: solo visible tras importar -->
                     <page string="Resumen" name="import_summary" invisible="not import_log">
                         <group string="Contadores">
@@ -107,9 +144,9 @@
                                 de la cuenta legada de 9 dígitos, y el contacto se busca por los
                                 <strong>4 últimos</strong> (campo <em>Códigos AICIA</em> del contacto,
                                 único por tipo: personal, proveedor, cliente).<br/>
-                                Si una cuenta no existe en Odoo, la opción <strong>Si la cuenta no
-                                existe en Odoo</strong> decide qué pasa: se crea (por defecto), va a una
-                                cuenta de reserva o el asiento da error. <strong>No hace falta mapear.</strong><br/>
+                                Las subcuentas que no existen en Odoo se listan al pulsar
+                                <strong>Analizar</strong> y se crean antes de importar.
+                                <strong>No hace falta mapear.</strong><br/>
                                 Esta lista es <strong>opcional</strong>: úsala solo para forzar que un
                                 código legado vaya a otra cuenta de Odoo.<br/>
                                 <strong>Ejemplo:</strong> código origen <code>478000</code>
@@ -117,9 +154,7 @@
                                 El código origen puede ser un prefijo (ej: <code>478000</code>)
                                 o el código completo de 9 dígitos (ej: <code>478000000</code>).<br/>
                                 Si no subes archivos Excel, el botón <strong>Importar</strong>
-                                revisa los apuntes existentes y aplica estas reglas.<br/>
-                                <em>Con la opción "No importar el asiento (error)", las cuentas no
-                                encontradas se añaden a esta lista (sin destino) para que las mapees.</em>
+                                revisa los apuntes existentes y aplica estas reglas.
                             </p>
                                 <button name="action_reload_account_mappings"
                                    string="Refrescar lista"
@@ -187,18 +222,24 @@
                                 <code>610003495</code> → cuenta <code>610000</code>, contacto con el
                                 código <code>3495</code>). Solo llevan contacto las cuentas de personal
                                 (460, 465, 610, 611, 616, 618), proveedores (400, 401, 410) y clientes
-                                (430, 431, 436); el código es único por tipo. Si no existe el contacto,
-                                el asiento queda en borrador. El total de cada asiento es la suma de
-                                sus líneas.
+                                (430, 431, 436); el código es único por tipo. Si no existe el contacto
+                                de un proveedor o cliente, el asiento no se importa; si es de personal,
+                                queda en borrador. El total de cada asiento es la suma de sus líneas.
                                 </p>
                         </div>
                     </page>
                 </notebook>
                 <footer>
+                    <button name="action_analyze"
+                            string="Analizar"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state != 'draft'"/>
                     <button name="action_import"
                             string="Importar"
                             type="object"
-                            class="btn-primary"/>
+                            class="btn-primary"
+                            invisible="state == 'review' and unnamed_account_count"/>
                     <button name="action_delete_imported_moves"
                             string="Borrar asientos importados"
                             type="object"

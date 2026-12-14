@@ -59,12 +59,17 @@ Los códigos de cuenta tienen **9 dígitos** en el sistema legado y se dividen a
 | 5 primeros + un `0`  | Cuenta contable de Odoo                   | cuenta `610000`              |
 | 4 últimos            | **Código AICIA** del contacto de la línea | contacto con el código `3495`|
 
-- No hay cuentas colectivas, ni redirección de grupos, ni búsqueda por prefijo:
-  si no existe la cuenta de 6 dígitos, se aplica el modo de cuenta que falte
-  (por defecto se crea; también puede ser cuenta de reserva o error).
+- Proveedores (400, 401), acreedores (410) y clientes (430, 431, 436) usan una
+  sola cuenta: `400000`, `410000` y `430000`. El socio sale del código AICIA o,
+  si no hay, del nombre legado de la cuenta. Sin socio, el apunte no se importa.
+- **Análisis previo:** el botón **Analizar** lista las subcuentas que no existen
+  en Odoo y los proveedores o clientes sin socio. Las subcuentas con nombre en
+  las reglas de recodificación se crean solas; el resto pide el nombre al
+  usuario (el tipo se propone). **Importar** no hace nada hasta que todas las
+  subcuentas tienen nombre.
 - **Subvenciones pendientes de imputar (grupo 135):** no van a `135000`, que en el
   PGC de Odoo son diferencias de conversión. Las líneas con `ID_Proyecto` distinto
-  de 0 van a **132000** (Otras subvenciones) y el proyecto se registra en
+  de 0 van a **132100** y el proyecto se registra en
   analítica. Las líneas del proyecto general de AICIA (`ID_Proyecto` 0, cuenta
   analítica propia) van a **137100** (Ingresos fiscales a distribuir). Decisión del
   contable.

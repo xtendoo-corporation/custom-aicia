@@ -60,7 +60,7 @@ except ImportError:
 #      9 dígitos con "use_full_code" se importan con los 9 dígitos como cuenta.
 #    - Subvenciones pendientes de imputar (grupo 135): no van a 135000 (diferencias
 #      de conversión en el PGC de Odoo). Proyecto 0 (general AICIA) → 137100; resto
-#      de proyectos → 132000. El proyecto va en analítica. Ver SUBSIDY_ACCOUNT_*.
+#      de proyectos → 132100. El proyecto va en analítica. Ver SUBSIDY_ACCOUNT_*.
 #    - Cuentas destino: las reglas de aicia.account.pgc.recode.rule (módulo
 #      aicia_account_pgc_recode) son la fuente única. Sin regla, 5 + "0".
 #    - No se redirigen el resto de grupos ni se usan cuentas colectivas. Solo existe
@@ -83,7 +83,7 @@ PARTNER_CODE_LENGTH = 4
 # es el proyecto general de AICIA (cuenta analítica propia), no la ausencia de
 # proyecto; el resto de proyectos se registra en analítica con su propio código.
 SUBSIDY_LEGACY_GROUP = "135"
-SUBSIDY_ACCOUNT_SPECIFIC_PROJECT = "132000"
+SUBSIDY_ACCOUNT_SPECIFIC_PROJECT = "132100"
 SUBSIDY_ACCOUNT_GENERAL_PROJECT = "137100"
 # Nóminas (Numero_Documento "NO-"): se contabilizan con cuentas generales y sin
 # socio, como en el asiento de referencia de Odoo. Bruto = 610 + 611; la
@@ -119,6 +119,22 @@ PARTNER_TYPE_BY_ACCOUNT_GROUP = {
     "431": "customer",
     "436": "customer",
 }
+# Cuenta principal de Odoo de cada grupo de tercero. El socio se resuelve por su
+# código AICIA y, si no existe, por el nombre de la cuenta legada. Las
+# subcuentas por socio (400XXX, 430XXX…) no se crean: se usa una sola cuenta.
+PARTNER_MAIN_ACCOUNT_BY_GROUP = {
+    "400": "400000",
+    "401": "400000",
+    "410": "410000",
+    "430": "430000",
+    "431": "430000",
+    "436": "430000",
+}
+# Cuentas legadas de ejemplo que se muestran por cada subcuenta pendiente
+PENDING_LEGACY_SAMPLES = 5
+# Tipos de tercero obligatorios: un apunte con proveedor o cliente sin socio no se
+# importa (no sabemos a quién compramos o vendemos). Se pueden resolver por nombre.
+PARTNER_REQUIRED_TYPES = {"supplier", "customer"}
 PARTNER_TYPE_LABELS = {
     "employee": "Personal",
     "supplier": "Proveedor",
@@ -259,26 +275,21 @@ class AiciaAccountImporterWizard(models.TransientModel):
         string="Omitir asientos anulados",
         default=True,
     )
-    missing_account_mode = fields.Selection(
-        [
-            ("create", "Crear la cuenta en Odoo"),
-            ("fallback", "Enviar a una cuenta de reserva"),
-            ("error", "No importar el asiento (error)"),
-        ],
-        string="Si la cuenta no existe en Odoo",
-        default="create",
-        required=True,
-        help=(
-            "Crear: se crea la cuenta (5 primeros dígitos + 0) con el nombre "
-            "'*Cuenta legada XXXXXX (revisar)' para renombrarla después. "
-            "Cuenta de reserva: la línea va a la cuenta elegida y su nombre lleva "
-            "el código legado. Error: el asiento no se importa."
-        ),
+
+    # ── Análisis previo: lo que falta para poder importar ────────────────────
+    pending_account_ids = fields.One2many(
+        "aicia.account.importer.pending.account",
+        "wizard_id",
+        string="Subcuentas pendientes",
     )
-    fallback_account_id = fields.Many2one(
-        "account.account",
-        string="Cuenta de reserva",
-        help="Cuenta a la que van las líneas cuya cuenta no existe en Odoo.",
+    pending_partner_ids = fields.One2many(
+        "aicia.account.importer.pending.partner",
+        "wizard_id",
+        string="Socios pendientes",
+    )
+    unnamed_account_count = fields.Integer(
+        string="Subcuentas sin nombre",
+        compute="_compute_unnamed_account_count",
     )
 
     # ── Mapeo manual de cuentas ──────────────────────────────────────────────
@@ -306,7 +317,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
     # ── Estado y log ─────────────────────────────────────────────────────────
     state = fields.Selection(
-        [("draft", "Borrador"), ("done", "Completado")],
+        [("draft", "Borrador"), ("review", "Revisión"), ("done", "Completado")],
         default="draft",
     )
     import_log = fields.Html(string="Log de importación", readonly=True)
@@ -317,7 +328,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
         string="Con avisos (borrador)", readonly=True
     )
     total_accounts_created = fields.Integer(
-        string="Cuentas creadas automáticamente", readonly=True
+        string="Subcuentas creadas", readonly=True
     )
     total_mismatches = fields.Integer(
         string="Asientos con total de cabecera ≠ suma de líneas (informativo)",
@@ -427,25 +438,24 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
     # ── Acción principal ─────────────────────────────────────────────────────
 
+    def action_analyze(self):
+        """Paso previo: lista las subcuentas y los socios que faltan para importar."""
+        self.ensure_one()
+        apuntes, lineas_by_apunte = self._read_import_files()
+        self._analyze_pending(apuntes, lineas_by_apunte)
+        self.state = "review"
+        return self._action_reopen()
+
     def action_import(self):
-        """Punto de entrada: cruza los dos Excel y crea los account.move."""
+        """Punto de entrada: cruza los dos Excel y crea los account.move.
+
+        Repite el análisis previo. Si alguna subcuenta pendiente no tiene nombre,
+        no importa nada y vuelve al paso de revisión. Si no, crea las subcuentas
+        pendientes, guarda los códigos AICIA de los socios elegidos e importa.
+        """
         self.ensure_one()
         if not self.file_apuntes and not self.file_lineas:
             return self._action_apply_account_mappings_to_existing_move_lines()
-        if not self.file_apuntes or not self.file_lineas:
-            raise UserError(
-                _("Debes subir los dos archivos Excel antes de importar.")
-            )
-
-        if self.missing_account_mode == "fallback":
-            if not self.fallback_account_id:
-                raise UserError(
-                    _("Elige la cuenta de reserva o cambia la opción de cuentas inexistentes.")
-                )
-            if self.env.company not in self.fallback_account_id.company_ids:
-                raise UserError(
-                    _("La cuenta de reserva no pertenece a la compañía actual.")
-                )
 
         activity_log = []
         self._append_import_activity(
@@ -453,27 +463,13 @@ class AiciaAccountImporterWizard(models.TransientModel):
             "info",
             _("Iniciando importación de apuntes contables AICIA."),
         )
-        if not openpyxl:
-            raise UserError(
-                _("La librería 'openpyxl' no está instalada en el servidor.")
-            )
-
-        self._append_import_activity(activity_log, "info", _("Leyendo archivo de apuntes."))
-        apuntes = self._parse_apuntes(b64decode(self.file_apuntes))
-        self._append_import_activity(
-            activity_log,
-            "success",
-            _("%d cabeceras de asiento válidas leídas.") % len(apuntes),
-        )
-
-        self._append_import_activity(activity_log, "info", _("Leyendo archivo de líneas."))
-        lineas_by_apunte = self._parse_lineas(b64decode(self.file_lineas))
-        total_lineas = sum(len(lineas) for lineas in lineas_by_apunte.values())
-        self._append_import_activity(
-            activity_log,
-            "success",
-            _("%d líneas contables leídas.") % total_lineas,
-        )
+        apuntes, lineas_by_apunte = self._read_import_files(activity_log)
+        self._analyze_pending(apuntes, lineas_by_apunte)
+        if self.unnamed_account_count:
+            self.state = "review"
+            return self._action_reopen()
+        created_accounts = self._create_pending_accounts()
+        self._assign_pending_partner_codes()
 
         # Reglas de mapeo manual de cuentas (vacías por defecto)
         account_mapping = self._get_account_mapping_rules()
@@ -558,33 +554,6 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
         self._log_partner_summary(runtime)
 
-        # Cuentas no encontradas: se añaden al mapeo manual (sin destino) para
-        # que el usuario pueda asignarles una cuenta y reimportar.
-        AccountMapping = self.env["aicia.account.importer.account.mapping"]
-        existing_sources = set(
-            AccountMapping.search([]).mapped("source_code_normalized")
-        )
-        new_mappings = []
-        for code in sorted(missing_accounts):
-            norm_code = AccountMapping._normalize_source_code(code)
-            if norm_code and norm_code not in existing_sources:
-                new_mappings.append({"source_code": norm_code})
-                existing_sources.add(norm_code)
-        if new_mappings:
-            AccountMapping.create(new_mappings)
-            self._append_import_activity(
-                activity_log,
-                "warning",
-                _("%d cuentas no encontradas añadidas al mapeo manual.")
-                % len(new_mappings),
-            )
-        elif missing_accounts:
-            self._append_import_activity(
-                activity_log,
-                "info",
-                _("Las cuentas no encontradas ya existían en el mapeo manual."),
-            )
-
         no_partner_lines = runtime.get("no_partner_lines", 0)
         if no_partner_lines:
             self._append_import_activity(
@@ -592,24 +561,11 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 "info",
                 _("%d líneas de cuentas sin socio importadas sin contacto.") % no_partner_lines,
             )
-        created_accounts = runtime.get("created_accounts", {})
-        origin_counts = runtime.get("account_origin_counts", {})
         if created_accounts:
             self._append_import_activity(
                 activity_log,
-                "warning",
-                _("%d cuentas creadas automáticamente; revisa su nombre y tipo.")
-                % len(created_accounts),
-            )
-        fallback_counts = {
-            code: n for (origin, code), n in origin_counts.items() if origin == "fallback"
-        }
-        if fallback_counts:
-            self._append_import_activity(
-                activity_log,
-                "warning",
-                _("%(lines)d líneas de %(accounts)d cuentas inexistentes enviadas a la cuenta de reserva.")
-                % {"lines": sum(fallback_counts.values()), "accounts": len(fallback_counts)},
+                "info",
+                _("%d subcuentas creadas antes de importar.") % len(created_accounts),
             )
         self._reload_account_mapping_ids()
         self._append_import_activity(
@@ -657,15 +613,16 @@ class AiciaAccountImporterWizard(models.TransientModel):
                         "haber": total_haber_cents / 100,
                     },
                     mismatches=mismatches,
-                    created_accounts={
-                        code: (acc.display_name, origin_counts.get(("created", code), 0))
-                        for code, acc in created_accounts.items()
-                    },
-                    fallback_accounts=fallback_counts,
+                    created_accounts=created_accounts,
                 ),
             }
         )
+        return self._action_reopen()
 
+    # ── Análisis previo ──────────────────────────────────────────────────────
+
+    def _action_reopen(self):
+        """Acción que vuelve a mostrar este wizard."""
         return {
             "type": "ir.actions.act_window",
             "res_model": self._name,
@@ -674,6 +631,257 @@ class AiciaAccountImporterWizard(models.TransientModel):
             "views": [(False, "form")],
             "target": "new",
         }
+
+    def _read_import_files(self, activity_log=None):
+        """Lee los dos Excel. Devuelve (apuntes, lineas_by_apunte)."""
+        if not self.file_apuntes or not self.file_lineas:
+            raise UserError(
+                _("Debes subir los dos archivos Excel antes de importar.")
+            )
+        if not openpyxl:
+            raise UserError(
+                _("La librería 'openpyxl' no está instalada en el servidor.")
+            )
+        if activity_log is None:
+            activity_log = []
+
+        self._append_import_activity(
+            activity_log, "info", _("Leyendo archivo de apuntes.")
+        )
+        apuntes = self._parse_apuntes(b64decode(self.file_apuntes))
+        self._append_import_activity(
+            activity_log,
+            "success",
+            _("%d cabeceras de asiento válidas leídas.") % len(apuntes),
+        )
+
+        self._append_import_activity(
+            activity_log, "info", _("Leyendo archivo de líneas.")
+        )
+        lineas_by_apunte = self._parse_lineas(b64decode(self.file_lineas))
+        total_lineas = sum(len(lineas) for lineas in lineas_by_apunte.values())
+        self._append_import_activity(
+            activity_log,
+            "success",
+            _("%d líneas contables leídas.") % total_lineas,
+        )
+        return apuntes, lineas_by_apunte
+
+    @api.depends("pending_account_ids.name")
+    def _compute_unnamed_account_count(self):
+        for wizard in self:
+            wizard.unnamed_account_count = len(
+                wizard.pending_account_ids.filtered(
+                    lambda pending: not (pending.name or "").strip()
+                )
+            )
+
+    def _analyze_pending(self, apuntes, lineas_by_apunte):
+        """Calcula las subcuentas que no existen y los socios que faltan.
+
+        Resuelve cada línea igual que la importación. Conserva lo que el usuario
+        ya completó en un análisis anterior (nombre, tipo y socio elegidos).
+        """
+        account_mapping = self._get_account_mapping_rules()
+        runtime = self._prepare_import_runtime(
+            apuntes, lineas_by_apunte, account_mapping
+        )
+        accounts = {}
+        partners = {}
+        for id_apunte, cabecera in apuntes.items():
+            is_payroll = self._is_payroll_header(cabecera)
+            for linea in lineas_by_apunte.get(id_apunte) or []:
+                if linea.get("error"):
+                    continue
+                legacy_code = linea["cuenta"]
+                payroll_code = (
+                    self._payroll_account_code(legacy_code) if is_payroll else None
+                )
+                self._collect_pending_account(
+                    accounts,
+                    legacy_code,
+                    payroll_code,
+                    linea.get("id_proyecto"),
+                    account_mapping,
+                    runtime,
+                )
+                if not payroll_code:
+                    self._collect_pending_partner(partners, legacy_code, runtime)
+        self._write_pending(accounts, partners, runtime)
+
+    def _collect_pending_account(
+        self, accounts, legacy_code, payroll_code, id_proyecto, account_mapping, runtime
+    ):
+        if self._match_account_mapping(legacy_code, account_mapping):
+            return
+        code = payroll_code or self._target_account_code(
+            legacy_code, runtime, id_proyecto
+        )
+        if self._get_exact_account_by_code(code, runtime=runtime):
+            return
+        entry = accounts.setdefault(code, {"legacy_codes": set(), "lines": 0})
+        entry["legacy_codes"].add(legacy_code)
+        entry["lines"] += 1
+
+    def _collect_pending_partner(self, partners, legacy_code, runtime):
+        partner_type = PARTNER_TYPE_BY_ACCOUNT_GROUP.get(legacy_code[:3])
+        if partner_type not in PARTNER_REQUIRED_TYPES:
+            return
+        if self._no_partner_rule(legacy_code, runtime):
+            return
+        code = self._partner_code_from_account(legacy_code)
+        partner = self._resolve_partner_by_aicia_code(
+            code, partner_type, runtime=runtime
+        ) or self._resolve_partner_by_legacy_name(
+            legacy_code, partner_type, runtime=runtime
+        )
+        if partner:
+            return
+        entry = partners.setdefault(
+            (partner_type, code), {"legacy_account_code": legacy_code, "lines": 0}
+        )
+        entry["lines"] += 1
+
+    def _write_pending(self, accounts, partners, runtime):
+        """Sustituye las listas de pendientes conservando lo que puso el usuario."""
+        previous_accounts = {
+            pending.code: pending for pending in self.pending_account_ids
+        }
+        previous_partners = {
+            (pending.partner_type, pending.code): pending.partner_id
+            for pending in self.pending_partner_ids
+        }
+        account_vals = []
+        for code, entry in sorted(accounts.items()):
+            legacy_name = self._legacy_account_name(
+                code, entry["legacy_codes"], runtime
+            )
+            vals = {
+                "code": code,
+                "legacy_codes": ", ".join(
+                    sorted(entry["legacy_codes"])[:PENDING_LEGACY_SAMPLES]
+                ),
+                "line_count": entry["lines"],
+                "name": legacy_name or False,
+                "name_source": "legacy" if legacy_name else "user",
+                "account_type": self._guess_account_type(code, runtime),
+            }
+            previous = previous_accounts.get(code)
+            if previous:
+                vals["account_type"] = previous.account_type
+                if previous.name:
+                    vals["name"] = previous.name
+                    vals["name_source"] = previous.name_source
+            account_vals.append(vals)
+        partner_vals = [
+            {
+                "partner_type": partner_type,
+                "code": code,
+                "legacy_account_code": entry["legacy_account_code"],
+                "line_count": entry["lines"],
+                "partner_id": previous_partners.get((partner_type, code), False)
+                and previous_partners[(partner_type, code)].id,
+            }
+            for (partner_type, code), entry in sorted(partners.items())
+        ]
+        self.pending_account_ids.unlink()
+        self.pending_partner_ids.unlink()
+        self.write(
+            {
+                "pending_account_ids": [(0, 0, vals) for vals in account_vals],
+                "pending_partner_ids": [(0, 0, vals) for vals in partner_vals],
+            }
+        )
+
+    def _legacy_account_names(self, runtime):
+        """Nombres del sistema legado según las reglas de recodificación.
+
+        Devuelve ``(por cuenta legada, reglas por subcuenta destino)``.
+        """
+        if "legacy_account_names" not in runtime:
+            rules = self.env["aicia.account.pgc.recode.rule"].search(
+                [("company_id", "=", self.env.company.id)], order="old_code"
+            )
+            by_legacy = {}
+            by_target = {}
+            for rule in rules:
+                if (rule.old_name or "").strip():
+                    by_legacy[rule.old_code] = rule.old_name.strip()
+                if rule.status != "discarded" and rule.proposed_code:
+                    by_target.setdefault(rule.proposed_code, []).append(rule)
+            runtime["legacy_account_names"] = (by_legacy, by_target)
+        return runtime["legacy_account_names"]
+
+    def _legacy_account_name(self, code, legacy_codes, runtime):
+        """Nombre de una subcuenta según el sistema legado, o None si no se sabe.
+
+        - Cuenta de 9 dígitos (regla sin socio): el nombre de la regla o el de la
+          cuenta legada.
+        - Subcuenta de una regla de recodificación: el nombre legado si solo una
+          regla va a ella; si van varias, la etiqueta de la cuenta destino.
+        - Cuenta de 5 dígitos + "0": el nombre de la cuenta legada general del
+          grupo (código terminado en 0000).
+        """
+        by_legacy, by_target = self._legacy_account_names(runtime)
+        if len(code) > ACCOUNT_CODE_LENGTH:
+            rule = self._no_partner_rule(code, runtime)
+            return (rule and rule["name"]) or by_legacy.get(code)
+        target_rules = by_target.get(code, [])
+        if len(target_rules) == 1:
+            rule = target_rules[0]
+            return (rule.old_name or rule.target_label or "").strip() or None
+        for rule in target_rules:
+            if (rule.target_label or "").strip():
+                return rule.target_label.strip()
+        for legacy_code in sorted(legacy_codes):
+            if code == self._odoo_account_code(legacy_code):
+                name = by_legacy.get(legacy_code[:ACCOUNT_PREFIX_LENGTH] + "0000")
+                if name:
+                    return name
+        return None
+
+    def _create_pending_accounts(self):
+        """Crea las subcuentas pendientes. Devuelve {código: (nombre, líneas)}.
+
+        Se llama justo después de ``_analyze_pending``, así que ninguna existe.
+        """
+        Account = self.env["account.account"]
+        company = self.env.company
+        created = {}
+        for pending in self.pending_account_ids:
+            name = pending.name.strip()
+            Account.create(
+                {
+                    "code": pending.code,
+                    "name": name,
+                    "account_type": pending.account_type,
+                    "company_ids": [(4, company.id)],
+                }
+            )
+            created[pending.code] = (name, pending.line_count)
+        return created
+
+    def _assign_pending_partner_codes(self):
+        """Guarda el código AICIA en el socio elegido para cada pendiente."""
+        PartnerCode = self.env["aicia.partner.code"]
+        for pending in self.pending_partner_ids.filtered("partner_id"):
+            domain = [
+                ("partner_type", "=", pending.partner_type),
+                ("code", "=", pending.code),
+            ]
+            if not PartnerCode.search_count(domain, limit=1):
+                PartnerCode.create(
+                    {
+                        "partner_id": pending.partner_id.id,
+                        "partner_type": pending.partner_type,
+                        "code": pending.code,
+                    }
+                )
+
+    @staticmethod
+    def _is_payroll_header(cabecera):
+        """Asiento de nómina: Numero_Documento empieza por "NO-"."""
+        return str(cabecera.get("numero_documento", "") or "").upper().startswith("NO-")
 
     def _action_apply_account_mappings_to_existing_move_lines(self):
         """Aplica los mapeos guardados sobre apuntes contables ya existentes."""
@@ -1025,7 +1233,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
         # ── Detectar si es un asiento de nómina ──────────────────────────────
         # Criterio: Numero_Documento empieza por "NO-" (insensible a mayúsculas).
         # Solo afecta al diario: las nóminas van siempre al diario misceláneo.
-        is_nomina = str(cabecera.get("numero_documento", "") or "").upper().startswith("NO-")
+        is_nomina = self._is_payroll_header(cabecera)
         nomina_tag = " 💼" if is_nomina else ""
 
         # Detectar el diario automáticamente según las cuentas de las líneas
@@ -1222,7 +1430,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
             payroll_code = self._payroll_account_code(legacy_account_code)
 
         id_proyecto = linea.get("id_proyecto")
-        account, origin = self._resolve_account(
+        account, _origin = self._resolve_account(
             legacy_account_code,
             missing_accounts,
             account_mapping,
@@ -1264,16 +1472,23 @@ class AiciaAccountImporterWizard(models.TransientModel):
             partner = self._resolve_partner_by_aicia_code(
                 partner_code, partner_type, runtime=runtime
             )
+            reason = "encontrado" if partner else "no_encontrado"
+            if not partner and partner_type in PARTNER_REQUIRED_TYPES:
+                partner = self._resolve_partner_by_legacy_name(
+                    legacy_account_code, partner_type, runtime=runtime
+                )
+                if partner:
+                    reason = "encontrado_por_nombre"
             self._log_partner_decision(
                 runtime,
-                "encontrado" if partner else "no_encontrado",
+                reason,
                 partner_type,
                 partner_code,
                 legacy_account_code,
                 partner,
             )
             if not partner:
-                warning_msg = _(
+                message = _(
                     "Contacto no encontrado para el código AICIA '%(code)s' de tipo "
                     "%(type)s (cuenta legada: %(legacy)s)"
                 ) % {
@@ -1283,6 +1498,10 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 }
                 if missing_partners is not None:
                     missing_partners[(partner_type, partner_code)] = legacy_account_code
+                if partner_type in PARTNER_REQUIRED_TYPES:
+                    # Sin socio no se crea el apunte: se reimporta cuando exista
+                    return None, message, None
+                warning_msg = message
 
         # ── Distribución analítica por ID_Proyecto (100%) ────────────────────
         # ID_Proyecto=0 es un proyecto válido ([0] AICIA), por lo que se debe
@@ -1307,11 +1526,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
             {
                 "account_id": account.id,
                 "partner_id": partner.id if partner else False,
-                "name": self._line_name(
-                    linea["descripcion"] or asiento_desc or "/",
-                    origin,
-                    legacy_account_code,
-                ),
+                "name": linea["descripcion"] or asiento_desc or "/",
                 "debit": linea["debit"],
                 "credit": linea["credit"],
                 "analytic_distribution": analytic_distribution or False,
@@ -1402,11 +1617,15 @@ class AiciaAccountImporterWizard(models.TransientModel):
         """
         if self._is_subsidy_line(legacy_code):
             return self._subsidy_account_code(id_proyecto)
+        rule = self._no_partner_rule(legacy_code, runtime)
+        is_full_code = bool(rule and rule["full"])
+        main_account_code = PARTNER_MAIN_ACCOUNT_BY_GROUP.get(str(legacy_code)[:3])
+        if main_account_code:
+            return legacy_code if is_full_code else main_account_code
         recode_target = self._recode_targets(runtime).get(legacy_code)
         if recode_target:
             return recode_target
-        rule = self._no_partner_rule(legacy_code, runtime)
-        if rule and rule["full"]:
+        if is_full_code:
             return legacy_code
         return self._odoo_account_code(legacy_code)
 
@@ -1510,11 +1729,9 @@ class AiciaAccountImporterWizard(models.TransientModel):
              → "found". Si la cuenta tiene una regla "sin socio" con 9 dígitos,
              la cuenta de Odoo es el código legado completo. Las subvenciones
              (grupo 135) usan la cuenta fija según ``id_proyecto``.
-          3. Si no existe, según ``missing_account_mode``:
-             - "create": se crea la cuenta → "created".
-             - "fallback": se usa la cuenta de reserva → "fallback".
-             - "error": devuelve (None, "missing") y registra el código de
-               6 dígitos en ``missing_accounts``.
+          3. Si no existe, devuelve (None, "missing") y registra el código en
+             ``missing_accounts``. Las subcuentas que faltan se crean en el
+             análisis previo (``action_analyze``), nunca aquí.
 
         No hay cuentas colectivas, redirecciones de grupo ni búsquedas por prefijo.
         """
@@ -1525,40 +1742,15 @@ class AiciaAccountImporterWizard(models.TransientModel):
         if mapped_account:
             return mapped_account, "mapped"
 
-        rule = self._no_partner_rule(code, runtime)
-        full = bool(rule and rule["full"])
         account_code = target_code or self._target_account_code(
             code, runtime, id_proyecto
         )
         account = self._get_exact_account_by_code(account_code, runtime=runtime)
         if account:
             return account, "found"
-
-        if runtime is None:
-            runtime = {}
-        mode = self.missing_account_mode or "error"
-        if mode == "create":
-            account = self._create_legacy_account(
-                account_code, runtime, name=rule["name"] if full else None
-            )
-            self._count_account_origin(runtime, "created", account_code)
-            return account, "created"
-        if mode == "fallback" and self.fallback_account_id:
-            self._count_account_origin(runtime, "fallback", account_code)
-            return self.fallback_account_id, "fallback"
         if missing_accounts is not None:
             missing_accounts.add(account_code)
         return None, "missing"
-
-    @staticmethod
-    def _count_account_origin(runtime, origin, account_code):
-        counts = runtime.setdefault("account_origin_counts", {})
-        counts[(origin, account_code)] = counts.get((origin, account_code), 0) + 1
-
-    @staticmethod
-    def _line_name(name, origin, legacy_code):
-        """En la cuenta de reserva el nombre de la línea conserva el código legado."""
-        return f"[{legacy_code}] {name}" if origin == "fallback" else name
 
     def _guess_account_type(self, account_code, runtime):
         """Tipo contable de una cuenta nueva: el de la cuenta más parecida del plan."""
@@ -1579,23 +1771,6 @@ class AiciaAccountImporterWizard(models.TransientModel):
             if cache[prefix]:
                 return cache[prefix]
         return "expense"
-
-    def _create_legacy_account(self, account_code, runtime, name=None):
-        """Crea la cuenta que falta en Odoo (una sola vez por código)."""
-        created = runtime.setdefault("created_accounts", {})
-        if account_code in created:
-            return created[account_code]
-        account = self.env["account.account"].create(
-            {
-                "code": account_code,
-                "name": name or _("*Cuenta legada %s (revisar)") % account_code,
-                "account_type": self._guess_account_type(account_code, runtime),
-                "company_ids": [(4, self.env.company.id)],
-            }
-        )
-        created[account_code] = account
-        runtime.setdefault("accounts_by_code", {})[account_code] = account
-        return account
 
     def _get_account_mapping_rules(self, runtime: dict | None = None):
         """Devuelve reglas persistentes ordenadas: exactas antes que prefijos."""
@@ -1736,6 +1911,39 @@ class AiciaAccountImporterWizard(models.TransientModel):
         cache[key] = partner
         return partner
 
+    def _resolve_partner_by_legacy_name(
+        self, legacy_code: str, partner_type: str, runtime: dict | None = None
+    ):
+        """Socio por el nombre de la cuenta legada, si el nombre es único.
+
+        El nombre sale de la regla de recodificación de la cuenta legada (p. ej.
+        "COSELA, S.L."). Se busca por nombre exacto sin distinguir mayúsculas; si
+        hay varios socios con ese nombre no se asigna ninguno.
+        """
+        rule = self.env["aicia.account.pgc.recode.rule"].search(
+            [
+                ("company_id", "=", self.env.company.id),
+                ("old_code", "=", legacy_code),
+            ],
+            limit=1,
+        )
+        name = (rule.old_name or "").strip()
+        if not name:
+            return None
+        if runtime is None:
+            runtime = {}
+        cache = runtime.setdefault("partner_by_legacy_name", {})
+        key = (partner_type, name.lower())
+        if key not in cache:
+            rank_field = (
+                "supplier_rank" if partner_type == "supplier" else "customer_rank"
+            )
+            partners = self.env["res.partner"].search(
+                [("name", "=ilike", name), (rank_field, ">", 0)], limit=2
+            )
+            cache[key] = partners if len(partners) == 1 else None
+        return cache[key]
+
     # ── Preparación del contexto de importación ──────────────────────────────
 
     def _prepare_import_runtime(self, apuntes, lineas_by_apunte, account_mapping):
@@ -1859,9 +2067,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
         journal_ids = set()
         for id_apunte, cabecera in apuntes.items():
             lineas = lineas_by_apunte.get(id_apunte) or []
-            is_nomina = str(cabecera.get("numero_documento", "") or "").upper().startswith(
-                "NO-"
-            )
+            is_nomina = self._is_payroll_header(cabecera)
             journal_type = self._get_journal_type_for_lines(lineas, is_nomina=is_nomina)
             journal = journals_by_type.get(journal_type) or fallback_journal
             if journal:
@@ -1983,7 +2189,6 @@ class AiciaAccountImporterWizard(models.TransientModel):
         totals: dict = None,
         mismatches: list = None,
         created_accounts: dict = None,
-        fallback_accounts: dict = None,
     ) -> str:
         """Genera el HTML del resumen de la importación."""
         created = [r for r in results if r["status"] == "created"]
@@ -2045,32 +2250,18 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 )
             html += "</ul>"
 
-        # ── Cuentas creadas automáticamente / enviadas a la cuenta de reserva ─
+        # ── Subcuentas creadas en el análisis previo ──────────────────────────
         if created_accounts:
             html += (
                 "<hr/>"
-                f"<p><strong style='color:#7B3F00'>🆕 Cuentas creadas automáticamente "
-                f"({len(created_accounts)} — revisa su nombre y tipo):</strong></p>"
+                f"<p><strong style='color:#7B3F00'>🆕 Subcuentas creadas "
+                f"({len(created_accounts)}):</strong></p>"
                 "<ul style='columns:2; column-gap:24px; list-style:none; padding:0;'>"
             )
             for code, (name, lines_count) in sorted(created_accounts.items()):
                 html += (
                     f"<li style='padding:1px 0;'><code>{escape(str(code))}</code> "
-                    f"<span style='color:#999; font-size:10px;'>"
-                    f"({lines_count} líneas)</span></li>"
-                )
-            html += "</ul>"
-        if fallback_accounts:
-            html += (
-                "<hr/>"
-                f"<p><strong style='color:#7B3F00'>↪️ Cuentas inexistentes enviadas a la "
-                f"cuenta de reserva ({len(fallback_accounts)}):</strong></p>"
-                "<ul style='columns:2; column-gap:24px; list-style:none; padding:0;'>"
-            )
-            for code, lines_count in sorted(fallback_accounts.items()):
-                html += (
-                    f"<li style='padding:1px 0;'><code>{escape(str(code))}</code> "
-                    f"<span style='color:#999; font-size:10px;'>"
+                    f"{escape(name)} <span style='color:#999; font-size:10px;'>"
                     f"({lines_count} líneas)</span></li>"
                 )
             html += "</ul>"
@@ -2098,7 +2289,8 @@ class AiciaAccountImporterWizard(models.TransientModel):
             html += (
                 "<hr/>"
                 f"<p><strong style='color:#7B3F00'>👤 Contactos no encontrados por código "
-                f"AICIA y tipo ({len(missing_p)} únicos — sus asientos quedaron en borrador):"
+                f"AICIA y tipo ({len(missing_p)} únicos — proveedores y clientes "
+                f"no se importaron; personal quedó en borrador):"
                 f"</strong></p>"
                 "<ul style='columns:3; column-gap:24px; list-style:none; padding:0;'>"
             )

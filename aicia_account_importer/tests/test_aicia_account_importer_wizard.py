@@ -308,20 +308,20 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertEqual(wizard._target_account_code("616103257"), "629257")
 
     def test_get_account_does_not_redirect_to_collective_account(self):
-        """430013604 → 430010, nunca la colectiva 430000."""
-        self._ensure_account("430000", "Clientes", "asset_receivable")
-        sub = self._ensure_account("430010", "Cliente sub", "asset_receivable")
+        """430013604 → 430000 (cuenta principal de clientes), sin subcuenta 430010."""
+        general = self._ensure_account("430000", "Clientes", "asset_receivable")
+        self._ensure_account("430010", "Cliente sub", "asset_receivable")
         wizard = self._make_wizard()
-        self.assertEqual(wizard._get_account("430013604"), sub)
+        self.assertEqual(wizard._get_account("430013604"), general)
 
     def test_get_account_does_not_create_accounts(self):
         before = self.env["account.account"].search_count([])
-        wizard = self._make_wizard(missing_account_mode="error")
+        wizard = self._make_wizard()
         wizard._get_account("699999123", set())
         self.assertEqual(self.env["account.account"].search_count([]), before)
 
     def test_get_account_missing_returns_none_and_registers_six_digit_code(self):
-        wizard = self._make_wizard(missing_account_mode="error")
+        wizard = self._make_wizard()
         missing = set()
         self.assertIsNone(wizard._get_account("699999123", missing))
         self.assertEqual(missing, {"699990"})
@@ -329,7 +329,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
     def test_get_account_has_no_prefix_fallback(self):
         """Sin la cuenta exacta de 6 dígitos no se usa otra del mismo grupo."""
         self._ensure_account("610000", "Gastos test", "expense")
-        wizard = self._make_wizard(missing_account_mode="error")
+        wizard = self._make_wizard()
         self.assertIsNone(wizard._get_account("610999123", set()))
 
     def test_get_account_keeps_trailing_zeros(self):
@@ -342,9 +342,9 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         wizard = self._make_wizard()
         self.assertIsNone(wizard._get_account(""))
 
-    def test_subsidy_with_project_goes_to_132000(self):
-        """135002455 con proyecto 2455 → 132000; el proyecto va en analítica."""
-        account = self._ensure_account("132000", "Otras subvenciones", "equity")
+    def test_subsidy_with_project_goes_to_132100(self):
+        """135002455 con proyecto 2455 → 132100; el proyecto va en analítica."""
+        account = self._ensure_account("132100", "Subvenciones de proyectos", "equity")
         wizard = self._make_wizard()
         self.assertEqual(wizard._get_account("135002455", id_proyecto=2455), account)
 
@@ -361,7 +361,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         conversion = self._ensure_account(
             "135000", "Diferencias de conversión", "equity"
         )
-        self._ensure_account("132000", "Otras subvenciones", "equity")
+        self._ensure_account("132100", "Subvenciones de proyectos", "equity")
         self._ensure_account("137100", "Ingresos fiscales", "equity")
         wizard = self._make_wizard()
         general = wizard._get_account("135000000", id_proyecto=0)
@@ -370,18 +370,18 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertNotEqual(specific, conversion)
 
     def test_subsidy_missing_account_is_registered_with_target_code(self):
-        """Sin la cuenta destino en modo error, se registra 132000 (no 135000)."""
+        """Sin la cuenta destino se registra 132100 (no 135000)."""
         self.env["account.account"].search(
-            [("code", "=", "132000"), ("company_ids", "in", [self.env.company.id])]
+            [("code", "=", "132100"), ("company_ids", "in", [self.env.company.id])]
         ).unlink()
-        wizard = self._make_wizard(missing_account_mode="error")
+        wizard = self._make_wizard()
         missing = set()
         self.assertIsNone(wizard._get_account("135002455", missing, id_proyecto=2455))
-        self.assertEqual(missing, {"132000"})
+        self.assertEqual(missing, {"132100"})
 
     def test_subsidy_target_account_code(self):
         wizard = self._make_wizard()
-        self.assertEqual(wizard._target_account_code("135002455", None, 2455), "132000")
+        self.assertEqual(wizard._target_account_code("135002455", None, 2455), "132100")
         self.assertEqual(wizard._target_account_code("135000000", None, 0), "137100")
         self.assertEqual(wizard._target_account_code("135000000", None, " "), "137100")
 
@@ -435,7 +435,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
     def test_fixed_asset_account_is_resolved_in_odoo(self):
         mobiliario = self._ensure_account("216000", "Mobiliario", "asset_fixed")
-        wizard = self._make_wizard(missing_account_mode="error")
+        wizard = self._make_wizard()
         self.assertEqual(wizard._get_account("208000100"), mobiliario)
 
     def test_non_subsidy_accounts_ignore_project(self):
@@ -751,11 +751,10 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         credit_line = move.line_ids.filtered(lambda line: line.credit > 0)
         self.assertNotEqual(credit_line.partner_id, empleado)
 
-    def test_import_does_not_use_collective_accounts(self):
-        """430013604 va a la cuenta 430010, no a la colectiva 430000."""
+    def test_customer_subaccount_uses_main_account_with_partner(self):
+        """430013604 va a la cuenta 430000 con el cliente 3604, sin subcuenta 430010."""
         self._ensure_basic_accounts()
-        self._ensure_account("430000", "Clientes", "asset_receivable")
-        sub = self._ensure_account("430010", "Cliente sub", "asset_receivable")
+        general = self._ensure_account("430000", "Clientes", "asset_receivable")
         cliente = self._make_partner("Cliente 3604", "3604", partner_type="customer")
 
         self._import(
@@ -768,8 +767,9 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
         move = self._find_move_by_legacy_number("100")
         credit_line = move.line_ids.filtered(lambda line: line.credit > 0)
-        self.assertEqual(credit_line.account_id, sub)
+        self.assertEqual(credit_line.account_id, general)
         self.assertEqual(credit_line.partner_id, cliente)
+        self.assertFalse(self._account_by_code("430010"))
 
     def test_import_missing_partner_leaves_draft_with_warning(self):
         """Sin contacto con ese código el asiento queda en borrador con aviso."""
@@ -842,28 +842,6 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
         self.assertEqual(self.env["res.partner"].search_count([]), before)
 
-    def test_import_missing_account_is_error_and_registers_mapping(self):
-        """Cuenta inexistente → error; el código de 6 dígitos queda en el mapeo."""
-        self._ensure_basic_accounts()
-
-        wizard = self._import(
-            [[1, 100, 20250115, None, "Gasto", "DOC", 1000, True, False, "R"]],
-            [
-                [1, 1, "699999123", 0, 0, "Gasto", 1000, "D"],
-                [1, 2, "572000001", 0, 0, "Pago", 1000, "H"],
-            ],
-            missing_account_mode="error",
-        )
-
-        self.assertEqual(wizard.total_errors, 1)
-        self.assertEqual(wizard.total_created, 0)
-        self.assertFalse(self._find_move_by_legacy_number("100"))
-        mapping = self.env["aicia.account.importer.account.mapping"].search(
-            [("source_code_normalized", "=", "699990")]
-        )
-        self.assertTrue(mapping)
-        self.assertFalse(mapping.target_account_id)
-
     def test_import_zero_code_is_looked_up_like_any_other(self):
         """611000000 (sin regla "sin socio") busca el código 0 del tipo personal."""
         self._ensure_basic_accounts()
@@ -883,45 +861,92 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         debit_line = move.line_ids.filtered(lambda line: line.debit > 0)
         self.assertEqual(debit_line.partner_id, generico)
 
-    # ── Tests: cuentas que no existen en Odoo ────────────────────────────────
+    # ── Tests: análisis previo de subcuentas y socios ───────────────────────
 
     def _account_by_code(self, code):
         return self.env["account.account"].search(
             [("code", "=", code), ("company_ids", "in", [self.env.company.id])]
         )
 
-    def test_default_mode_creates_missing_accounts(self):
-        self.assertEqual(self._make_wizard().missing_account_mode, "create")
+    def _wizard_with_files(self, apuntes_rows, lineas_rows):
+        return self._make_wizard(
+            file_apuntes=self._enc(self._make_apuntes_xlsx(apuntes_rows)),
+            file_lineas=self._enc(self._make_lineas_xlsx(lineas_rows)),
+        )
 
-    def test_missing_account_is_created_and_the_entry_is_imported(self):
-        """Sin mapeo previo: la cuenta que falta se crea y el asiento se importa."""
+    def _unknown_account_wizard(self):
+        """Un asiento con la cuenta 699990, que no existe ni tiene nombre legado."""
         self._ensure_account("572000", "Bancos test", "asset_cash")
-        self._make_partner("Empleado 495", "495")
-        self.assertFalse(self._account_by_code("699990"))
-
-        wizard = self._import(
+        return self._wizard_with_files(
             [[1, 100, 20250115, None, "Gasto", "DOC", 1000, True, False, "R"]],
             [
-                [1, 1, "699990495", 0, 0, "Gasto", 1000, "D"],
+                [1, 1, "699990123", 0, 0, "Gasto", 1000, "D"],
                 [1, 2, "572000001", 0, 0, "Pago", 1000, "H"],
             ],
         )
 
+    def test_analyze_requires_both_files(self):
+        with self.assertRaises(UserError):
+            self._make_wizard().action_analyze()
+
+    def test_analyze_lists_the_missing_subaccount_without_name(self):
+        wizard = self._unknown_account_wizard()
+        wizard.action_analyze()
+
+        self.assertEqual(wizard.state, "review")
+        pending = wizard.pending_account_ids
+        self.assertEqual(pending.code, "699990")
+        self.assertFalse(pending.name)
+        self.assertEqual(pending.name_source, "user")
+        self.assertEqual(pending.legacy_codes, "699990123")
+        self.assertEqual(pending.line_count, 1)
+        self.assertTrue(pending.account_type)
+        self.assertEqual(wizard.unnamed_account_count, 1)
+        self.assertFalse(self._account_by_code("699990"))
+
+    def test_import_does_nothing_while_a_subaccount_has_no_name(self):
+        wizard = self._unknown_account_wizard()
+        wizard.action_import()
+
+        self.assertEqual(wizard.state, "review")
+        self.assertEqual(wizard.total_created, 0)
+        self.assertFalse(self._find_move_by_legacy_number("100"))
+        self.assertFalse(self._account_by_code("699990"))
+
+    def test_import_creates_the_named_subaccount_and_imports(self):
+        wizard = self._unknown_account_wizard()
+        wizard.action_analyze()
+        wizard.pending_account_ids.write(
+            {"name": "Gasto especial", "account_type": "expense"}
+        )
+        wizard.action_import()
+
         account = self._account_by_code("699990")
-        self.assertTrue(account)
-        self.assertIn("*Cuenta legada 699990", account.name)
-        self.assertEqual(wizard.total_errors, 0)
+        self.assertEqual(account.name, "Gasto especial")
+        self.assertEqual(account.account_type, "expense")
+        self.assertEqual(wizard.state, "done")
         self.assertEqual(wizard.total_accounts_created, 1)
         move = self._find_move_by_legacy_number("100")
         self.assertEqual(
             move.line_ids.filtered(lambda line: line.debit > 0).account_id, account
         )
-        self.assertIn("Cuentas creadas automáticamente", wizard.import_log)
-        self.assertIn("699990", wizard.import_log)
+        self.assertIn("Subcuentas creadas", wizard.import_log)
+        self.assertIn("Gasto especial", wizard.import_log)
 
-    def test_created_account_is_reused_by_every_line(self):
+    def test_reanalysis_keeps_what_the_user_completed(self):
+        wizard = self._unknown_account_wizard()
+        wizard.action_analyze()
+        wizard.pending_account_ids.write(
+            {"name": "Gasto especial", "account_type": "income"}
+        )
+        wizard.action_analyze()
+
+        self.assertEqual(wizard.pending_account_ids.name, "Gasto especial")
+        self.assertEqual(wizard.pending_account_ids.account_type, "income")
+
+    def test_subaccount_is_created_once_for_every_line(self):
         self._ensure_account("572000", "Bancos test", "asset_cash")
-        wizard = self._import(
+        wizard = self._wizard_with_files(
             [
                 [1, 100, 20250115, None, "Uno", "DOC", 1000, True, False, "R"],
                 [2, 101, 20250116, None, "Dos", "DOC", 2000, True, False, "R"],
@@ -933,96 +958,172 @@ class TestAiciaAccountImporterWizard(TransactionCase):
                 [2, 2, "572000001", 0, 0, "Dos", 2000, "H"],
             ],
         )
+        wizard.action_analyze()
+        self.assertEqual(wizard.pending_account_ids.line_count, 2)
+        wizard.pending_account_ids.name = "Gasto especial"
+        wizard.action_import()
+
+        self.assertEqual(wizard.total_created, 2)
         self.assertEqual(wizard.total_accounts_created, 1)
         self.assertEqual(len(self._account_by_code("699990")), 1)
 
-    def test_created_account_copies_the_type_of_the_closest_account(self):
+    def test_proposed_type_copies_the_closest_account(self):
         # Grupo 996: no existe en ningún plan, así que la referencia es la nuestra
         self._ensure_account("996000", "Ingresos test", "income")
-        wizard = self._make_wizard()
-        account = wizard._get_account("996990000", set())
-        self.assertEqual(account.account_type, "income")
-
-    def test_created_account_defaults_to_expense_without_reference(self):
-        wizard = self._make_wizard()
-        account = wizard._get_account("899990000", set())
-        self.assertTrue(account)
-        self.assertTrue(account.account_type)
-
-    def test_created_accounts_do_not_touch_the_manual_mapping(self):
         self._ensure_account("572000", "Bancos test", "asset_cash")
-        count = self.env["aicia.account.importer.account.mapping"].search_count([])
-        self._import(
-            [[1, 100, 20250115, None, "Gasto", "DOC", 1000, True, False, "R"]],
+        wizard = self._wizard_with_files(
+            [[1, 100, 20250115, None, "Ingreso", "DOC", 1000, True, False, "R"]],
             [
-                [1, 1, "699990000", 0, 0, "Gasto", 1000, "D"],
-                [1, 2, "572000001", 0, 0, "Pago", 1000, "H"],
+                [1, 1, "572000001", 0, 0, "Cobro", 1000, "D"],
+                [1, 2, "996990000", 0, 0, "Ingreso", 1000, "H"],
             ],
         )
+        wizard.action_analyze()
+        self.assertEqual(wizard.pending_account_ids.account_type, "income")
+
+    def test_subaccount_with_legacy_name_is_created_without_asking(self):
+        """La cuenta general legada del grupo (código 0000) da nombre a la subcuenta."""
+        self.env["aicia.account.pgc.recode.rule"].create(
+            {
+                "company_id": self.env.company.id,
+                "old_code": "699990000",
+                "old_name": "Gastos legados",
+            }
+        )
+        wizard = self._unknown_account_wizard()
+        wizard.action_analyze()
+        self.assertEqual(wizard.pending_account_ids.name, "Gastos legados")
+        self.assertEqual(wizard.pending_account_ids.name_source, "legacy")
+        self.assertEqual(wizard.unnamed_account_count, 0)
+
+        wizard.action_import()
+        self.assertEqual(self._account_by_code("699990").name, "Gastos legados")
+        self.assertTrue(self._find_move_by_legacy_number("100"))
+
+    def test_subaccount_shared_by_several_rules_takes_the_target_label(self):
+        """Si varias reglas van a la misma subcuenta, el nombre es su etiqueta."""
+        for old_code, old_name in (("699990123", "Uno"), ("699990124", "Dos")):
+            self.env["aicia.account.pgc.recode.rule"].create(
+                {
+                    "company_id": self.env.company.id,
+                    "old_code": old_code,
+                    "old_name": old_name,
+                    "target_prefix": "699990",
+                    "target_label": "Gastos agrupados",
+                }
+            )
+        wizard = self._unknown_account_wizard()
+        wizard.action_analyze()
+        self.assertEqual(wizard.pending_account_ids.name, "Gastos agrupados")
+
+    def test_nine_digit_special_account_takes_the_rule_name(self):
+        """401000300 (regla sin socio de 9 dígitos) toma el nombre de su regla."""
+        self._ensure_basic_accounts()
+        self.assertFalse(self._account_by_code("401000300"))
+        wizard = self._wizard_with_files(
+            [[1, 100, 20250115, None, "Factura", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "572000001", 0, 0, "Banco", 1000, "D"],
+                [1, 2, "401000300", 0, 0, "Factura", 1000, "H"],
+            ],
+        )
+        wizard.action_analyze()
+        pending = wizard.pending_account_ids
+        self.assertEqual(pending.code, "401000300")
+        self.assertEqual(pending.name, "Facturas pendientes de reclamar")
+        self.assertFalse(wizard.pending_partner_ids)
+
+    def test_existing_accounts_and_mapped_codes_are_not_pending(self):
+        self._ensure_basic_accounts()
+        destino = self._ensure_account("629000", "Otros servicios test", "expense")
+        self.env["aicia.account.importer.account.mapping"].create(
+            {"source_code": "699990123", "target_account_id": destino.id}
+        )
+        wizard = self._unknown_account_wizard()
+        wizard.action_analyze()
+        self.assertFalse(wizard.pending_account_ids)
+
+    def test_import_does_not_touch_the_manual_mapping(self):
+        count = self.env["aicia.account.importer.account.mapping"].search_count([])
+        wizard = self._unknown_account_wizard()
+        wizard.action_analyze()
+        wizard.pending_account_ids.name = "Gasto especial"
+        wizard.action_import()
         self.assertEqual(
             self.env["aicia.account.importer.account.mapping"].search_count([]),
             count,
         )
 
-    def test_fallback_mode_sends_the_line_to_the_reserve_account(self):
-        self._ensure_account("572000", "Bancos test", "asset_cash")
-        reserva = self._ensure_account("999999", "Cuenta de reserva", "expense")
-
-        wizard = self._import(
-            [[1, 100, 20250115, None, "Gasto", "DOC", 1000, True, False, "R"]],
-            [
-                [1, 1, "699990123", 0, 0, "Gasto concreto", 1000, "D"],
-                [1, 2, "572000001", 0, 0, "Pago", 1000, "H"],
-            ],
-            missing_account_mode="fallback",
-            fallback_account_id=reserva.id,
-        )
-
-        self.assertEqual(wizard.total_errors, 0)
-        self.assertEqual(wizard.total_accounts_created, 0)
-        self.assertFalse(self._account_by_code("699990"))
-        move = self._find_move_by_legacy_number("100")
-        debit_line = move.line_ids.filtered(lambda line: line.debit > 0)
-        self.assertEqual(debit_line.account_id, reserva)
-        self.assertEqual(debit_line.name, "[699990123] Gasto concreto")
-        self.assertIn("cuenta de reserva", wizard.import_log)
-
-    def test_fallback_mode_does_not_rename_lines_of_existing_accounts(self):
+    def test_analyze_lists_the_supplier_without_partner(self):
         self._ensure_basic_accounts()
-        reserva = self._ensure_account("999999", "Cuenta de reserva", "expense")
-        self._make_partner("Empleado 3495", "3495")
-        self._import(
-            [[1, 100, 20250115, None, "Gasto", "DOC", 1000, True, False, "R"]],
+        self._ensure_account("400000", "Proveedores", "liability_payable")
+        self._ensure_account("600000", "Compras test", "expense")
+        wizard = self._wizard_with_files(
+            [[1, 100, 20250115, None, "Compra", "DOC", 1000, True, False, "R"]],
             [
-                [1, 1, "610003495", 0, 0, "Gasto", 1000, "D"],
-                [1, 2, "572000001", 0, 0, "Pago", 1000, "H"],
+                [1, 1, "600000001", 0, 0, "Compra", 1000, "D"],
+                [1, 2, "400000777", 0, 0, "Proveedor", 1000, "H"],
             ],
-            missing_account_mode="fallback",
-            fallback_account_id=reserva.id,
         )
+        wizard.action_analyze()
+
+        pending = wizard.pending_partner_ids
+        self.assertEqual(pending.partner_type, "supplier")
+        self.assertEqual(pending.code, "777")
+        self.assertEqual(pending.legacy_account_code, "400000777")
+        self.assertEqual(pending.line_count, 1)
+        self.assertFalse(wizard.pending_account_ids)
+
+    def test_chosen_partner_gets_the_code_and_the_move_is_imported(self):
+        self._ensure_basic_accounts()
+        general = self._ensure_account("400000", "Proveedores", "liability_payable")
+        self._ensure_account("600000", "Compras test", "expense")
+        proveedor = self.env["res.partner"].create({"name": "Proveedor sin código"})
+        wizard = self._wizard_with_files(
+            [[1, 100, 20250115, None, "Compra", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "600000001", 0, 0, "Compra", 1000, "D"],
+                [1, 2, "400000777", 0, 0, "Proveedor", 1000, "H"],
+            ],
+        )
+        wizard.action_analyze()
+        wizard.pending_partner_ids.partner_id = proveedor
+        wizard.action_import()
+
+        code = self.env["aicia.partner.code"].search(
+            [("partner_type", "=", "supplier"), ("code", "=", "777")]
+        )
+        self.assertEqual(code.partner_id, proveedor)
         move = self._find_move_by_legacy_number("100")
-        self.assertEqual(
-            move.line_ids.filtered(lambda line: line.debit > 0).name, "Gasto"
-        )
+        credit_line = move.line_ids.filtered(lambda line: line.credit > 0)
+        self.assertEqual(credit_line.account_id, general)
+        self.assertEqual(credit_line.partner_id, proveedor)
 
-    def test_fallback_mode_without_reserve_account_raises(self):
-        wizard = self._make_wizard(
-            missing_account_mode="fallback",
-            file_apuntes=self._enc(self._make_apuntes_xlsx([
-                [1, 100, 20250115, None, "Gasto", "DOC", 1000, True, False, "R"]])),
-            file_lineas=self._enc(self._make_lineas_xlsx([
-                [1, 1, "699990000", 0, 0, "Gasto", 1000, "D"],
-                [1, 2, "572000001", 0, 0, "Pago", 1000, "H"]])),
+    def test_reanalysis_keeps_the_chosen_partner(self):
+        self._ensure_basic_accounts()
+        self._ensure_account("400000", "Proveedores", "liability_payable")
+        self._ensure_account("600000", "Compras test", "expense")
+        proveedor = self.env["res.partner"].create({"name": "Proveedor sin código"})
+        wizard = self._wizard_with_files(
+            [[1, 100, 20250115, None, "Compra", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "600000001", 0, 0, "Compra", 1000, "D"],
+                [1, 2, "400000777", 0, 0, "Proveedor", 1000, "H"],
+            ],
         )
-        with self.assertRaises(UserError):
-            wizard.action_import()
+        wizard.action_analyze()
+        wizard.pending_partner_ids.partner_id = proveedor
+        wizard.action_analyze()
+        self.assertEqual(wizard.pending_partner_ids.partner_id, proveedor)
 
-    def test_wizard_view_has_missing_account_option(self):
+    def test_wizard_view_has_the_analysis_step(self):
         view = self.env.ref(
             "aicia_account_importer.view_aicia_account_importer_wizard_form"
         )
-        self.assertIn("missing_account_mode", view.arch_db)
-        self.assertIn("fallback_account_id", view.arch_db)
+        self.assertIn("action_analyze", view.arch_db)
+        self.assertIn("pending_account_ids", view.arch_db)
+        self.assertIn("pending_partner_ids", view.arch_db)
+        self.assertNotIn("missing_account_mode", view.arch_db)
 
     # ── Tests: cuentas sin socio ─────────────────────────────────────────────
 
@@ -1074,6 +1175,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
         account = self._account_by_code("649200")
         self.assertTrue(account)
+        self.assertEqual(account.name, "PÓLIZA DE SEGURO LA ESTRELLA")
         self.assertFalse(self._account_by_code("618000"))
         self.assertEqual(wizard.total_created, 1)
         self.assertEqual(wizard.total_warnings, 0)
@@ -1085,6 +1187,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
     def test_special_supplier_account_does_not_take_the_supplier_with_that_code(self):
         self._ensure_basic_accounts()
+        special = self._ensure_account("401000200", "Convenio", "liability_payable")
         proveedor = self._make_partner("Proveedor 200", "200", partner_type="supplier")
         self._import(
             [[1, 100, 20250115, None, "Convenio", "DOC", 5000, True, False, "R"]],
@@ -1095,8 +1198,140 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         )
         move = self._find_move_by_legacy_number("100")
         credit_line = move.line_ids.filtered(lambda line: line.credit > 0)
-        self.assertEqual(credit_line.account_id.code, "400200")
+        self.assertEqual(credit_line.account_id, special)
         self.assertNotEqual(credit_line.partner_id, proveedor)
+
+    def test_supplier_subaccount_ignores_recode_rule_and_uses_main_account(self):
+        """Una regla de recodificación 400XXX no lleva al proveedor a su subcuenta."""
+        self._ensure_basic_accounts()
+        general = self._ensure_account("400000", "Proveedores", "liability_payable")
+        proveedor = self._make_partner("COSELA, S.L.", "2", partner_type="supplier")
+        wizard_model = type(self.env["aicia.account.importer.wizard"])
+        with patch.object(
+            wizard_model, "_recode_targets", return_value={"400000002": "400100"}
+        ):
+            self._import(
+                [[1, 100, 20250115, None, "Compra", "DOC", 1000, True, False, "R"]],
+                [
+                    [1, 1, "600000001", 0, 0, "Compra", 1000, "D"],
+                    [1, 2, "400000002", 0, 0, "Proveedor", 1000, "H"],
+                ],
+            )
+        move = self._find_move_by_legacy_number("100")
+        credit_line = move.line_ids.filtered(lambda line: line.credit > 0)
+        self.assertEqual(credit_line.account_id, general)
+        self.assertEqual(credit_line.partner_id, proveedor)
+
+    def test_supplier_400_401_and_410_map_to_their_main_accounts(self):
+        wizard = self._make_wizard()
+        self.assertEqual(wizard._target_account_code("400000495"), "400000")
+        self.assertEqual(wizard._target_account_code("401000495"), "400000")
+        self.assertEqual(wizard._target_account_code("410000495"), "410000")
+        self.assertEqual(wizard._target_account_code("430000495"), "430000")
+        self.assertEqual(wizard._target_account_code("431000495"), "430000")
+        self.assertEqual(wizard._target_account_code("436000495"), "430000")
+
+    def test_partner_resolved_by_legacy_name_when_code_is_missing(self):
+        """Sin código AICIA, el socio se busca por el nombre de la cuenta legada."""
+        self._ensure_basic_accounts()
+        general = self._ensure_account("400000", "Proveedores", "liability_payable")
+        proveedor = self._make_partner("cosela, s.l.", partner_type="supplier")
+        proveedor.supplier_rank = 1
+        self.env["aicia.account.pgc.recode.rule"].create({
+            "company_id": self.env.company.id,
+            "old_code": "400000777",
+            "old_name": "COSELA, S.L.",
+            "target_prefix": "400",
+        })
+        self._import(
+            [[1, 100, 20250115, None, "Compra", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "600000001", 0, 0, "Compra", 1000, "D"],
+                [1, 2, "400000777", 0, 0, "Proveedor", 1000, "H"],
+            ],
+        )
+        move = self._find_move_by_legacy_number("100")
+        credit_line = move.line_ids.filtered(lambda line: line.credit > 0)
+        self.assertEqual(credit_line.account_id, general)
+        self.assertEqual(credit_line.partner_id, proveedor)
+
+    def test_supplier_without_partner_is_not_imported(self):
+        """Sin socio de proveedor no se crea el apunte, ni borrador ni validado."""
+        self._ensure_basic_accounts()
+        self._ensure_account("400000", "Proveedores", "liability_payable")
+        wizard = self._import(
+            [[1, 100, 20250115, None, "Compra", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "600000001", 0, 0, "Compra", 1000, "D"],
+                [1, 2, "400000777", 0, 0, "Proveedor", 1000, "H"],
+            ],
+        )
+        self.assertFalse(self._find_move_by_legacy_number("100"))
+        self.assertEqual(wizard.total_errors, 1)
+        self.assertEqual(wizard.total_created, 0)
+        self.assertIn("777", wizard.import_log)
+        self.assertIn("Proveedor", wizard.import_log)
+
+    def test_customer_without_partner_is_not_imported(self):
+        self._ensure_basic_accounts()
+        self._ensure_account("430000", "Clientes", "asset_receivable")
+        wizard = self._import(
+            [[1, 100, 20250115, None, "Cobro", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "572000001", 0, 0, "Banco", 1000, "D"],
+                [1, 2, "430000555", 0, 0, "Cliente", 1000, "H"],
+            ],
+        )
+        self.assertFalse(self._find_move_by_legacy_number("100"))
+        self.assertEqual(wizard.total_errors, 1)
+        self.assertIn("Cliente", wizard.import_log)
+
+    def test_supplier_is_imported_once_its_partner_exists(self):
+        """Tras crear el socio, el mismo apunte se importa sin duplicados."""
+        self._ensure_basic_accounts()
+        general = self._ensure_account("400000", "Proveedores", "liability_payable")
+        rows = (
+            [[1, 100, 20250115, None, "Compra", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "600000001", 0, 0, "Compra", 1000, "D"],
+                [1, 2, "400000777", 0, 0, "Proveedor", 1000, "H"],
+            ],
+        )
+        self._import(*rows)
+        self.assertFalse(self._find_move_by_legacy_number("100"))
+        proveedor = self._make_partner("Proveedor 777", "777", partner_type="supplier")
+        wizard = self._import(*rows)
+        move = self._find_move_by_legacy_number("100")
+        self.assertTrue(move)
+        self.assertEqual(wizard.total_created, 1)
+        credit_line = move.line_ids.filtered(lambda line: line.credit > 0)
+        self.assertEqual(credit_line.account_id, general)
+        self.assertEqual(credit_line.partner_id, proveedor)
+
+    def test_partner_by_legacy_name_ambiguous_does_not_create_the_move(self):
+        """Dos socios con el mismo nombre: sin socio asignado y sin apunte."""
+        self._ensure_basic_accounts()
+        self._ensure_account("400000", "Proveedores", "liability_payable")
+        for _ in range(2):
+            self.env["res.partner"].create({
+                "name": "Duplicado SL", "supplier_rank": 1,
+            })
+        self.env["aicia.account.pgc.recode.rule"].create({
+            "company_id": self.env.company.id,
+            "old_code": "400000888",
+            "old_name": "Duplicado SL",
+            "target_prefix": "400",
+        })
+        wizard = self._import(
+            [[1, 100, 20250115, None, "Compra", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "600000001", 0, 0, "Compra", 1000, "D"],
+                [1, 2, "400000888", 0, 0, "Proveedor", 1000, "H"],
+            ],
+        )
+        self.assertFalse(self._find_move_by_legacy_number("100"))
+        self.assertEqual(wizard.total_errors, 1)
+        self.assertEqual(wizard.total_created, 0)
 
     def test_special_account_uses_the_existing_nine_digit_account(self):
         self._ensure_basic_accounts()
@@ -1143,36 +1378,6 @@ class TestAiciaAccountImporterWizard(TransactionCase):
             ],
         )
         self.assertIn("cuentas sin socio", wizard.import_log)
-
-    def test_special_account_in_error_mode_reports_the_nine_digit_code(self):
-        self._ensure_basic_accounts()
-        wizard = self._import(
-            [[1, 100, 20250115, None, "Póliza", "DOC", 5000, True, False, "R"]],
-            [
-                [1, 1, "618000200", 0, 0, "Póliza", 5000, "D"],
-                [1, 2, "572000001", 0, 0, "Banco", 5000, "H"],
-            ],
-            missing_account_mode="error",
-        )
-        self.assertEqual(wizard.total_errors, 1)
-        self.assertIn("618000200", wizard.import_log)
-
-    def test_special_account_in_fallback_mode_goes_to_the_reserve_account(self):
-        self._ensure_basic_accounts()
-        reserva = self._ensure_account("999999", "Cuenta de reserva", "expense")
-        self._import(
-            [[1, 100, 20250115, None, "Póliza", "DOC", 5000, True, False, "R"]],
-            [
-                [1, 1, "618000200", 0, 0, "Póliza", 5000, "D"],
-                [1, 2, "572000001", 0, 0, "Banco", 5000, "H"],
-            ],
-            missing_account_mode="fallback",
-            fallback_account_id=reserva.id,
-        )
-        move = self._find_move_by_legacy_number("100")
-        debit_line = move.line_ids.filtered(lambda line: line.debit > 0)
-        self.assertEqual(debit_line.account_id, reserva)
-        self.assertEqual(debit_line.name, "[618000200] Póliza")
 
     def test_manual_mapping_wins_over_the_nine_digit_rule(self):
         self._ensure_basic_accounts()
@@ -1520,6 +1725,8 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         """La hoja de apuntes se localiza por su cabecera, no por su posición."""
         import openpyxl
 
+        self._ensure_basic_accounts()
+
         wb = openpyxl.Workbook()
         wb.active.title = "Resumen"
         wb.active.append(["Total", 1])
@@ -1574,6 +1781,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
     def test_import_reads_columns_by_header_name(self):
         """Las columnas se localizan por cabecera aunque cambie su orden."""
+        self._ensure_basic_accounts()
         apuntes, lineas = self._make_reordered_files()
         wizard = self._make_wizard(
             file_apuntes=self._enc(apuntes), file_lineas=self._enc(lineas)
@@ -1606,6 +1814,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
     def test_import_accepts_textual_flags(self):
         """Validado y Anulado en texto (VERDADERO/FALSO, 0/1) se interpretan bien."""
+        self._ensure_basic_accounts()
         apuntes_rows = [
             [7, 700, 20250115, None, "Texto", "DOC", 0, "VERDADERO", "FALSO", "R"],
             [8, 800, 20250115, None, "No validado", "DOC", 0, "0", "FALSO", "R"],
@@ -1751,6 +1960,8 @@ class TestAiciaAccountImporterWizard(TransactionCase):
     def test_import_nomina_entry_goes_to_general_journal(self):
         """Numero_Documento 'NO-…' → diario misceláneo."""
         self._ensure_basic_accounts()
+        self._ensure_account("640000", "Sueldos y salarios", "expense")
+        self._ensure_account("465000", "Remuneraciones pendientes", "liability_current")
         self._make_partner("Contacto 495", "495")
 
         self._import(
