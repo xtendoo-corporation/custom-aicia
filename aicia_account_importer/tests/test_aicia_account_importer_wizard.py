@@ -5,7 +5,7 @@
 
 Estructura del Excel de origen:
   - Apuntes2025.xlsx: ID_Apunte, Numero_Apunte, Fecha_Contable (YYYYMMDD),
-    Descripcion, Importe_Total (céntimos), Validado, Anulado
+    Descripcion, Importe_Total (céntimos × 10.000), Validado, Anulado
   - Lineas_Apunte2025.xlsx: ID_Apunte, Cuenta_Contable (9 dig), Descripcion,
     Importe (céntimos), Tipo_Contable (D/H)
 
@@ -288,9 +288,9 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertEqual(wizard._odoo_account_code("430013604"), "430010")
 
     def test_get_account_uses_first_five_digits_plus_zero(self):
-        """Sin plantilla: 610003495 → 610000. Con plantilla: 610000495 → 640495."""
+        """Sin plantilla: 610003495 → 610000. Con plantilla: 610000495 → 640000."""
         account = self._ensure_account("610000", "Gastos test", "expense")
-        employee = self._ensure_account("640495", "Sueldos empleado", "expense")
+        employee = self._ensure_account("640000", "Sueldos y salarios", "expense")
         wizard = self._make_wizard()
         self.assertEqual(wizard._get_account("610003495"), account)
         self.assertEqual(wizard._get_account("610000495"), employee)
@@ -303,9 +303,71 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertEqual(wizard._get_account("616103258"), account)
 
     def test_get_account_follows_the_agreed_template(self):
-        """616103257 tiene plantilla: va a 629257, no a 616100."""
+        """616103257 tiene plantilla (629257): va a 629000, no a 616100."""
         wizard = self._make_wizard()
-        self.assertEqual(wizard._target_account_code("616103257"), "629257")
+        self.assertEqual(wizard._target_account_code("616103257"), "629000")
+
+    def test_employee_subaccount_rules_use_the_main_account(self):
+        """Las reglas a 460XXX, 629XXX y 640XXX se reducen a la cuenta principal."""
+        wizard = self._make_wizard()
+        targets = {
+            "460000034": "460034",
+            "610002007": "640007",
+            "616000022": "629022",
+            "616000000": "629000",
+            "618000200": "649200",
+            "645004060": "624060",
+        }
+        with patch.object(type(wizard), "_recode_targets", return_value=targets):
+            self.assertEqual(wizard._target_account_code("460000034"), "460000")
+            self.assertEqual(wizard._target_account_code("610002007"), "640000")
+            self.assertEqual(wizard._target_account_code("616000022"), "629000")
+            self.assertEqual(wizard._target_account_code("616000000"), "629000")
+            # Otros grupos destino conservan la cuenta de la regla
+            self.assertEqual(wizard._target_account_code("618000200"), "649200")
+            self.assertEqual(wizard._target_account_code("645004060"), "624060")
+
+    def test_employees_sharing_last_three_digits_keep_their_own_partner(self):
+        """0007 y 2007 iban a la misma subcuenta 640007: ahora 640000 + su socio."""
+        self._ensure_basic_accounts()
+        main = self._ensure_account("640000", "Sueldos y salarios", "expense")
+        first = self._make_partner("Empleado 7", "7")
+        second = self._make_partner("Empleado 2007", "2007")
+        targets = {"610000007": "640007", "610002007": "640007"}
+        with patch.object(
+            type(self.env["aicia.account.importer.wizard"]),
+            "_recode_targets",
+            return_value=targets,
+        ):
+            wizard = self._import(
+                [[1, 100, 20250115, None, "Gasto", "DOC", 30000000, True, False, "R"]],
+                [
+                    [1, 1, "610000007", 0, 0, "Uno", 1000, "D"],
+                    [1, 2, "610002007", 0, 0, "Dos", 2000, "D"],
+                    [1, 3, "572000001", 0, 0, "Pago", 3000, "H"],
+                ],
+            )
+        self.assertEqual(wizard.total_created, 1)
+        self.assertEqual(wizard.total_accounts_created, 0)
+        self.assertEqual(wizard.total_mismatches, 0)
+        lines = self._find_move_by_legacy_number("100").line_ids.filtered(
+            lambda line: line.account_id == main
+        )
+        self.assertEqual(lines.partner_id, first | second)
+        self.assertFalse(
+            self.env["account.account"].search_count([("code", "=", "640007")])
+        )
+
+    def test_employee_main_account_name_comes_from_the_pgc(self):
+        wizard = self._make_wizard()
+        self.assertEqual(
+            wizard._legacy_account_name("640000", {"610000007"}, {}),
+            "Sueldos y salarios",
+        )
+        self.assertEqual(
+            wizard._legacy_account_name("460000", {"460000034"}, {}),
+            "Anticipos de remuneraciones",
+        )
 
     def test_get_account_does_not_redirect_to_collective_account(self):
         """430013604 → 430000 (cuenta principal de clientes), sin subcuenta 430010."""
@@ -1485,8 +1547,8 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self._make_partner("Contacto 495", "495")
 
         wizard = self._import(
-            # Cabecera dice 9.999,99 €; las líneas suman 1.576,00 €
-            [[1, 100, 20250115, None, "Gasto", "DOC", 999999, True, False, "R"]],
+            # Cabecera dice 9.999,99 € (céntimos × 10.000); las líneas, 1.576,00 €
+            [[1, 100, 20250115, None, "Gasto", "DOC", 9999990000, True, False, "R"]],
             [
                 [1, 1, "610000495", 0, 0, "Gasto", 157600, "D"],
                 [1, 2, "572000001", 0, 0, "Pago", 157600, "H"],
@@ -1512,7 +1574,8 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self._make_partner("Contacto 495", "495")
 
         wizard = self._import(
-            [[1, 100, 20250115, None, "Gasto", "DOC", 157600, True, False, "R"]],
+            # 1.576,00 € en la escala de la cabecera (céntimos × 10.000)
+            [[1, 100, 20250115, None, "Gasto", "DOC", 1576000000, True, False, "R"]],
             [
                 [1, 1, "610000495", 0, 0, "Gasto", 157600, "D"],
                 [1, 2, "572000001", 0, 0, "Pago", 157600, "H"],
@@ -1523,6 +1586,30 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertEqual(wizard.total_mismatches, 0)
         self.assertEqual(wizard.total_created, 1)
         self.assertEqual(self._find_move_by_legacy_number("100").state, "posted")
+
+    def test_header_total_is_cents_times_ten_thousand(self):
+        wizard = self._make_wizard()
+        self.assertEqual(wizard._header_total_to_cents(7990000), 799)
+        self.assertEqual(wizard._header_total_to_cents("421900000"), 42190)
+        self.assertIsNone(wizard._header_total_to_cents(None))
+        self.assertIsNone(wizard._header_total_to_cents(""))
+        with self.assertRaises(ValueError):
+            wizard._header_total_to_cents("mil")
+
+    def test_import_with_invalid_header_total_has_no_mismatch(self):
+        self._ensure_basic_accounts()
+        self._make_partner("Contacto 495", "495")
+
+        wizard = self._import(
+            [[1, 100, 20250115, None, "Gasto", "DOC", "mil", True, False, "R"]],
+            [
+                [1, 1, "610000495", 0, 0, "Gasto", 5000, "D"],
+                [1, 2, "572000001", 0, 0, "Pago", 5000, "H"],
+            ],
+        )
+
+        self.assertEqual(wizard.total_mismatches, 0)
+        self.assertEqual(wizard.total_created, 1)
 
     def test_import_without_header_total_is_accepted(self):
         """Cabecera sin Importe_Total: no hay comparación posible ni aviso."""

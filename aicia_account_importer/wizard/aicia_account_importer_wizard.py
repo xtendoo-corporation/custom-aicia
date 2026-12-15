@@ -29,8 +29,9 @@ except ImportError:
 #    Col 3: Fecha_Introduccion → datetime (no se usa)
 #    Col 4: Descripcion        → nombre del asiento
 #    Col 5: Numero_Documento   → referencia adicional
-#    Col 6: Importe_Total      → en céntimos; NO se usa como total. Si no coincide
-#                                con la suma de las líneas solo se anota en el log
+#    Col 6: Importe_Total      → céntimos × 10.000 (HEADER_TOTAL_SCALE); NO se usa
+#                                como total. Si no coincide con la suma de las
+#                                líneas solo se anota en el log
 #    Col 7: Validado           → True/False; solo se importan los True
 #    Col 8: Anulado            → True/False; se omiten los True si skip_anulados
 #    Col 9: Clase_Apunte       → no se usa
@@ -63,6 +64,9 @@ except ImportError:
 #      de proyectos → 132100. El proyecto va en analítica. Ver SUBSIDY_ACCOUNT_*.
 #    - Cuentas destino: las reglas de aicia.account.pgc.recode.rule (módulo
 #      aicia_account_pgc_recode) son la fuente única. Sin regla, 5 + "0".
+#    - Las reglas que llevan a una subcuenta por empleado (460XXX, 629XXX,
+#      640XXX) se reducen a la cuenta principal del grupo (460000, 629000,
+#      640000): el empleado va como socio de la línea. Ver EMPLOYEE_MAIN_ACCOUNTS.
 #    - No se redirigen el resto de grupos ni se usan cuentas colectivas. Solo existe
 #      el mapeo manual opcional (aicia.account.importer.account.mapping).
 #    - Los importes están en CÉNTIMOS; se suman como enteros para comprobar el
@@ -130,6 +134,19 @@ PARTNER_MAIN_ACCOUNT_BY_GROUP = {
     "431": "430000",
     "436": "430000",
 }
+# Cuenta principal de los grupos destino en los que las reglas de recodificación
+# crean una subcuenta por empleado (las 3 últimas cifras del código de 4 cifras,
+# así que varias personas acabarían en la misma subcuenta). Se usa una sola cuenta
+# y el empleado va como socio, igual que con proveedores y clientes. El nombre es
+# el del PGC, por si hay que crear la cuenta.
+EMPLOYEE_MAIN_ACCOUNTS = {
+    "460000": "Anticipos de remuneraciones",
+    "629000": "Otros servicios",
+    "640000": "Sueldos y salarios",
+}
+# Importe_Total de la cabecera viene en céntimos × 10.000 (7,99 € → 7.990.000);
+# las líneas vienen en céntimos.
+HEADER_TOTAL_SCALE = 10000
 # Cuentas legadas de ejemplo que se muestran por cada subcuenta pendiente
 PENDING_LEGACY_SAMPLES = 5
 # Descripciones de línea distintas que se muestran por cada socio pendiente
@@ -833,9 +850,13 @@ class AiciaAccountImporterWizard(models.TransientModel):
           cuenta legada.
         - Subcuenta de una regla de recodificación: el nombre legado si solo una
           regla va a ella; si van varias, la etiqueta de la cuenta destino.
+        - Cuenta principal de los empleados (460000, 629000, 640000): su nombre
+          del PGC.
         - Cuenta de 5 dígitos + "0": el nombre de la cuenta legada general del
           grupo (código terminado en 0000).
         """
+        if code in EMPLOYEE_MAIN_ACCOUNTS:
+            return EMPLOYEE_MAIN_ACCOUNTS[code]
         by_legacy, by_target = self._legacy_account_names(runtime)
         if len(code) > ACCOUNT_CODE_LENGTH:
             rule = self._no_partner_rule(code, runtime)
@@ -1078,6 +1099,16 @@ class AiciaAccountImporterWizard(models.TransientModel):
             return 0
         return int(round(float(value)))
 
+    @staticmethod
+    def _header_total_to_cents(value) -> int | None:
+        """Importe_Total de la cabecera (céntimos × 10.000) en céntimos, o None.
+
+        Lanza ValueError/TypeError si el valor no es numérico.
+        """
+        if value is None or value == "":
+            return None
+        return int(round(float(value) / HEADER_TOTAL_SCALE))
+
     # ── Parseo de Apuntes2025.xlsx ────────────────────────────────────────────
 
     def _parse_apuntes(self, content: bytes) -> dict:
@@ -1120,14 +1151,11 @@ class AiciaAccountImporterWizard(models.TransientModel):
             except (ValueError, TypeError):
                 numero_key = str(numero_raw).strip()
 
-            # Importe_Total de la cabecera (céntimos). Solo sirve para avisar si
-            # no coincide con la suma de las líneas; None si falta o no es válido.
+            # Importe_Total de la cabecera. Solo sirve para avisar si no coincide
+            # con la suma de las líneas; None si falta o no es válido.
             try:
-                importe_total = self._cell(row, c["importe_total"])
-                importe_total = (
-                    None
-                    if importe_total is None or importe_total == ""
-                    else self._to_cents(importe_total)
+                importe_total = self._header_total_to_cents(
+                    self._cell(row, c["importe_total"])
                 )
             except (ValueError, TypeError):
                 importe_total = None
@@ -1626,8 +1654,10 @@ class AiciaAccountImporterWizard(models.TransientModel):
     def _target_account_code(self, legacy_code, runtime=None, id_proyecto=None):
         """Código de la cuenta de Odoo de una línea.
 
-        Subvenciones (grupo 135): cuenta fija según tenga proyecto. Resto: 9 dígitos
-        si la regla lo pide, si no 5 + "0".
+        Subvenciones (grupo 135): cuenta fija según tenga proyecto. Proveedores y
+        clientes: su cuenta principal. Resto: la regla de recodificación (reducida
+        a la cuenta principal si es una subcuenta por empleado), 9 dígitos si la
+        regla sin socio lo pide, si no 5 + "0".
         """
         if self._is_subsidy_line(legacy_code):
             return self._subsidy_account_code(id_proyecto)
@@ -1638,7 +1668,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
             return legacy_code if is_full_code else main_account_code
         recode_target = self._recode_targets(runtime).get(legacy_code)
         if recode_target:
-            return recode_target
+            return self._employee_main_account_code(recode_target) or recode_target
         if is_full_code:
             return legacy_code
         return self._odoo_account_code(legacy_code)
@@ -1662,6 +1692,12 @@ class AiciaAccountImporterWizard(models.TransientModel):
         if runtime is not None:
             runtime["recode_targets"] = targets
         return targets
+
+    @staticmethod
+    def _employee_main_account_code(account_code: str) -> str | None:
+        """Cuenta principal si la cuenta es una subcuenta por empleado, o None."""
+        main_code = account_code[:3] + "000"
+        return main_code if main_code in EMPLOYEE_MAIN_ACCOUNTS else None
 
     @staticmethod
     def _payroll_account_code(legacy_code: str) -> str | None:

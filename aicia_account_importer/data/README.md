@@ -20,7 +20,7 @@ Contiene las **cabeceras** de los asientos contables.
 | 3        | Fecha_Introduccion | Entero YYYYMMDD   | `20250104`       | No se importa                   |
 | 4        | Descripcion        | Texto             | `"Venta enero"`  | `narration` del asiento         |
 | 5        | Numero_Documento   | Texto             | `"DOC-001"`      | Campo informativo                |
-| 6        | Importe_Total      | Entero (céntimos) | `121000`         | No es el total: solo se compara con la suma de las líneas y se anota en el log si difiere |
+| 6        | Importe_Total      | Entero (céntimos × 10.000) | `12100000000` (1.210,00 €) | No es el total: solo se compara con la suma de las líneas y se anota en el log si difiere |
 | 7        | Validado           | Booleano          | `True`           | Solo se importan los `True`     |
 | 8        | Anulado            | Booleano          | `False`          | Se omiten los `True` si activo  |
 | 9        | Clase_Apunte       | Texto             | `"R"`            | No se importa                   |
@@ -62,6 +62,11 @@ Los códigos de cuenta tienen **9 dígitos** en el sistema legado y se dividen a
 - Proveedores (400, 401), acreedores (410) y clientes (430, 431, 436) usan una
   sola cuenta: `400000`, `410000` y `430000`. El socio sale del código AICIA o,
   si no hay, del nombre legado de la cuenta. Sin socio, el apunte no se importa.
+- Las reglas de recodificación que llevan a una subcuenta por empleado
+  (`460XXX`, `629XXX`, `640XXX`) se reducen a la cuenta principal: `460000`,
+  `629000` y `640000`, con el empleado como socio. Esas subcuentas usaban solo
+  las 3 últimas cifras del código de 4, así que juntaban a varias personas
+  (`610000007` y `610002007` acababan en `640007`).
 - **Análisis previo:** el botón **Analizar** lista las subcuentas que no existen
   en Odoo y los proveedores o clientes sin socio. Las subcuentas con nombre en
   las reglas de recodificación se crean solas; el resto pide el nombre al
