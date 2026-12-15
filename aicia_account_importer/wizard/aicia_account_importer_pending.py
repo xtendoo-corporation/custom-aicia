@@ -68,4 +68,9 @@ class AiciaAccountImporterPendingPartner(models.TransientModel):
         readonly=True,
         help="Descripciones del fichero; suelen llevar el nombre del tercero.",
     )
+    new_partner_name = fields.Char(
+        string="Crear con el nombre",
+        help="Si no eliges un socio, se crea uno con este nombre (del "
+        "Plan_Contable). Vacío: sus apuntes no se importan.",
+    )
     partner_id = fields.Many2one("res.partner", string="Socio")

@@ -69,11 +69,9 @@
                 <field name="state" invisible="1"/>
                 <!-- Formulario de entrada -->
                 <group>
-                    <group string="Archivos Excel">
-                        <field name="file_apuntes" widget="binary" filename="filename_apuntes"/>
-                        <field name="filename_apuntes" invisible="1"/>
-                        <field name="file_lineas" widget="binary" filename="filename_lineas"/>
-                        <field name="filename_lineas" invisible="1"/>
+                    <group string="Libro de datos">
+                        <field name="file_datos" widget="binary" filename="filename_datos"/>
+                        <field name="filename_datos" invisible="1"/>
                     </group>
                     <group string="Configuración de importación">
                         <field name="move_state"/>
@@ -107,17 +105,18 @@
                             </list>
                         </field>
                         <p style="color: #555; margin-top: 12px;">
-                            Proveedores y clientes cuyo código AICIA no tiene socio. Elige el
-                            socio y se le guardará el código; si no lo eliges, sus apuntes no
-                            se importan.
+                            Proveedores y clientes cuyo código AICIA no tiene socio. Si eliges
+                            un socio se le guarda el código; si no, se crea uno con el nombre
+                            del Plan_Contable. Sin socio ni nombre, sus apuntes no se importan.
                         </p>
                         <field name="pending_partner_ids" nolabel="1">
                             <list editable="bottom" create="0" delete="0"
-                                  decoration-warning="not partner_id">
+                                  decoration-warning="not partner_id and not new_partner_name">
                                 <field name="partner_type"/>
                                 <field name="code"/>
                                 <field name="legacy_account_code"/>
                                 <field name="line_descriptions"/>
+                                <field name="new_partner_name"/>
                                 <field name="partner_id"/>
                                 <field name="line_count"/>
                             </list>
@@ -132,6 +131,7 @@
                             <field name="total_errors" readonly="1"/>
                             <field name="total_accounts_created" readonly="1"/>
                             <field name="total_mismatches" readonly="1"/>
+                            <field name="total_project_differences" readonly="1"/>
                             <field name="total_debe" readonly="1"/>
                             <field name="total_haber" readonly="1"/>
                         </group>
@@ -154,7 +154,7 @@
                                 → cuenta destino <code>477000 - H.P. IVA repercutido</code>.<br/>
                                 El código origen puede ser un prefijo (ej: <code>478000</code>)
                                 o el código completo de 9 dígitos (ej: <code>478000000</code>).<br/>
-                                Si no subes archivos Excel, el botón <strong>Importar</strong>
+                                Si no subes el libro de datos, el botón <strong>Importar</strong>
                                 revisa los apuntes existentes y aplica estas reglas.
                             </p>
                                 <button name="action_reload_account_mappings"
@@ -188,7 +188,17 @@
                     <!-- Pestaña Formato del Excel -->
                     <page string="Formato del Excel" name="help">
                         <div style="padding: 8px;">
-                            <p><strong>Archivo 1 — Apuntes2025.xlsx</strong> (cabecera de los asientos):</p>
+                            <p>
+                                Se sube la exportación completa del legado (<code>DatosAAAA.xlsx</code>).
+                                Se leen las hojas <strong>Apuntes</strong> y <strong>Lineas_Apunte</strong>
+                                (obligatorias) y, si están: <strong>Personal</strong> (códigos AICIA de
+                                los empleados), <strong>Proyectos</strong> (crea las cuentas analíticas
+                                que falten) y <strong>Plan_Contable</strong> (nombre de los proveedores y
+                                clientes que hay que crear). Al terminar, el log incluye el
+                                <strong>cuadre por proyecto</strong>: Debe − Haber de cada proyecto en
+                                el Excel y en Odoo.
+                            </p>
+                            <p><strong>Hoja Apuntes</strong> (cabecera de los asientos):</p>
                             <table style="border-collapse: collapse; width: 100%; margin-bottom: 12px;">
                                 <tr style="background: #f0f0f0;">
                                     <th style="border: 1px solid #ccc; padding: 4px 8px;">Columna</th>
@@ -199,11 +209,11 @@
                                 <tr><td style="border:1px solid #ccc;padding:4px 8px;"><code>Numero_Apunte</code></td><td style="border:1px solid #ccc;padding:4px 8px;">Referencia del asiento en Odoo</td><td style="border:1px solid #ccc;padding:4px 8px;">281</td></tr>
                                 <tr><td style="border:1px solid #ccc;padding:4px 8px;"><code>Fecha_Contable</code></td><td style="border:1px solid #ccc;padding:4px 8px;">Entero YYYYMMDD</td><td style="border:1px solid #ccc;padding:4px 8px;">20250103</td></tr>
                                 <tr><td style="border:1px solid #ccc;padding:4px 8px;"><code>Descripcion</code></td><td style="border:1px solid #ccc;padding:4px 8px;">Descripción del asiento</td><td style="border:1px solid #ccc;padding:4px 8px;">CULLIGAM/ CUOTA</td></tr>
-                                <tr><td style="border:1px solid #ccc;padding:4px 8px;"><code>Importe_Total</code></td><td style="border:1px solid #ccc;padding:4px 8px;">Céntimos. No se usa como total: se compara con la suma de las líneas y se avisa si difiere</td><td style="border:1px solid #ccc;padding:4px 8px;">121000</td></tr>
+                                <tr><td style="border:1px solid #ccc;padding:4px 8px;"><code>Importe_Total</code></td><td style="border:1px solid #ccc;padding:4px 8px;">Céntimos (o céntimos × 10.000 en 2025; se detecta). No se usa como total: se compara con la suma de las líneas y se avisa si difiere</td><td style="border:1px solid #ccc;padding:4px 8px;">121000</td></tr>
                                 <tr><td style="border:1px solid #ccc;padding:4px 8px;"><code>Validado</code></td><td style="border:1px solid #ccc;padding:4px 8px;">True/False — solo se importan True</td><td style="border:1px solid #ccc;padding:4px 8px;">True</td></tr>
                                 <tr><td style="border:1px solid #ccc;padding:4px 8px;"><code>Anulado</code></td><td style="border:1px solid #ccc;padding:4px 8px;">True/False — se omiten si "Omitir anulados"</td><td style="border:1px solid #ccc;padding:4px 8px;">False</td></tr>
                             </table>
-                            <p><strong>Archivo 2 — Lineas_Apunte2025.xlsx</strong> (líneas contables):</p>
+                            <p><strong>Hoja Lineas_Apunte</strong> (líneas contables):</p>
                             <table style="border-collapse: collapse; width: 100%; margin-bottom: 12px;">
                                 <tr style="background: #f0f0f0;">
                                     <th style="border: 1px solid #ccc; padding: 4px 8px;">Columna</th>
@@ -224,8 +234,10 @@
                                 código <code>3495</code>). Solo llevan contacto las cuentas de personal
                                 (460, 465, 610, 611, 616, 618), proveedores (400, 401, 410) y clientes
                                 (430, 431, 436); el código es único por tipo. Si no existe el contacto
-                                de un proveedor o cliente, el asiento no se importa; si es de personal,
-                                queda en borrador. El total de cada asiento es la suma de sus líneas.
+                                de un proveedor o cliente, se busca por su nombre del Plan_Contable y, si
+                                no hay uno único, se crea; sin nombre, el asiento no se importa. Si es de
+                                personal, queda en borrador. El total de cada asiento es la suma de sus
+                                líneas.
                                 </p>
                         </div>
                     </page>

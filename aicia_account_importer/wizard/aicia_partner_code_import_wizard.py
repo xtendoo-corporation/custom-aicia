@@ -150,7 +150,10 @@ class AiciaPartnerCodeImportWizard(models.TransientModel):
             wb = openpyxl.load_workbook(BytesIO(content), read_only=True, data_only=True)
         except Exception as exc:
             raise UserError(_("No se pudo abrir el archivo: %s") % exc) from exc
-        ws = wb.worksheets[0]
+        return self._rows_from_sheet(wb.worksheets[0])
+
+    def _rows_from_sheet(self, ws):
+        """Filas (id, name, nif) de una hoja Personal ya abierta."""
         rows_iter = ws.iter_rows(values_only=True)
         header = next(rows_iter, None)
         if not header:

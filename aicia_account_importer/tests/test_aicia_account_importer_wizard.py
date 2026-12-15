@@ -3,11 +3,12 @@
 
 """Tests del importador de apuntes contables AICIA.
 
-Estructura del Excel de origen:
-  - Apuntes2025.xlsx: ID_Apunte, Numero_Apunte, Fecha_Contable (YYYYMMDD),
-    Descripcion, Importe_Total (céntimos × 10.000), Validado, Anulado
-  - Lineas_Apunte2025.xlsx: ID_Apunte, Cuenta_Contable (9 dig), Descripcion,
+Estructura del libro de datos (DatosAAAA.xlsx):
+  - Hoja Apuntes: ID_Apunte, Numero_Apunte, Fecha_Contable (YYYYMMDD),
+    Descripcion, Importe_Total (céntimos o céntimos × 10.000), Validado, Anulado
+  - Hoja Lineas_Apunte: ID_Apunte, Cuenta_Contable (9 dig), Descripcion,
     Importe (céntimos), Tipo_Contable (D/H)
+  - Hojas opcionales: Personal, Proyectos y Plan_Contable
 
 Reglas que cubren estos tests:
   - Cuenta_Contable de 9 dígitos: 5 primeros + "0" = cuenta de Odoo (sin cuentas
@@ -34,6 +35,19 @@ from psycopg2 import IntegrityError
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests.common import TransactionCase
 from odoo.tools import mute_logger
+
+APUNTES_HEADER = [
+    "ID_Apunte", "Numero_Apunte", "Fecha_Contable", "Fecha_Introduccion",
+    "Descripcion", "Numero_Documento", "Importe_Total", "Validado",
+    "Anulado", "Clase_Apunte",
+]
+LINEAS_HEADER = [
+    "ID_Apunte", "ID_Linea", "Cuenta_Contable", "ID_Departamento",
+    "ID_Proyecto", "Descripcion", "Importe", "Tipo_Contable",
+]
+PERSONAL_HEADER = ["ID_Personal", "Nombre", "NIF"]
+PROYECTOS_HEADER = ["ID_Departamento", "ID_Proyecto", "Nombre"]
+PLAN_HEADER = ["ID_Plan", "Nombre", "Nivel"]
 
 
 class TestAiciaAccountImporterWizard(TransactionCase):
@@ -68,53 +82,46 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         defaults.update(kwargs)
         return self.env["aicia.account.importer.wizard"].create(defaults)
 
-    def _make_apuntes_xlsx(self, rows: list) -> bytes:
-        """Genera Apuntes2025.xlsx con la cabecera real del legado."""
+    def _make_book(self, sheets: dict) -> bytes:
+        """Libro de datos con una hoja por clave: {nombre: (cabecera, filas)}."""
         try:
             import openpyxl
         except ImportError:
             self.skipTest("openpyxl no instalado")
         wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Apuntes"
-        ws.append([
-            "ID_Apunte", "Numero_Apunte", "Fecha_Contable", "Fecha_Introduccion",
-            "Descripcion", "Numero_Documento", "Importe_Total", "Validado",
-            "Anulado", "Clase_Apunte",
-        ])
-        for row in rows:
-            ws.append(row)
+        wb.remove(wb.active)
+        for title, (header, rows) in sheets.items():
+            ws = wb.create_sheet(title)
+            ws.append(header)
+            for row in rows:
+                ws.append(row)
         buf = BytesIO()
         wb.save(buf)
         return buf.getvalue()
 
-    def _make_lineas_xlsx(self, rows: list) -> bytes:
-        """Genera Lineas_Apunte2025.xlsx con la cabecera real del legado."""
-        try:
-            import openpyxl
-        except ImportError:
-            self.skipTest("openpyxl no instalado")
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Lineas_Apunte"
-        ws.append([
-            "ID_Apunte", "ID_Linea", "Cuenta_Contable", "ID_Departamento",
-            "ID_Proyecto", "Descripcion", "Importe", "Tipo_Contable",
-        ])
-        for row in rows:
-            ws.append(row)
-        buf = BytesIO()
-        wb.save(buf)
-        return buf.getvalue()
+    def _book_sheets(self, apuntes_rows, lineas_rows, extra_sheets=None):
+        """Hojas Apuntes y Lineas_Apunte con la cabecera real del legado."""
+        sheets = {
+            "Apuntes": (APUNTES_HEADER, apuntes_rows),
+            "Lineas_Apunte": (LINEAS_HEADER, lineas_rows),
+        }
+        sheets.update(extra_sheets or {})
+        return sheets
 
     def _enc(self, content: bytes) -> str:
         return b64encode(content).decode()
 
-    def _import(self, apuntes_rows, lineas_rows, **wizard_kwargs):
-        """Crea un wizard con los dos Excel, importa y devuelve el wizard."""
-        wizard = self._make_wizard(
-            file_apuntes=self._enc(self._make_apuntes_xlsx(apuntes_rows)),
-            file_lineas=self._enc(self._make_lineas_xlsx(lineas_rows)),
+    def _wizard_with_book(self, sheets, **wizard_kwargs):
+        return self._make_wizard(
+            file_datos=self._enc(self._make_book(sheets)),
+            filename_datos="Datos2026.xlsx",
+            **wizard_kwargs,
+        )
+
+    def _import(self, apuntes_rows, lineas_rows, extra_sheets=None, **wizard_kwargs):
+        """Crea un wizard con el libro de datos, importa y devuelve el wizard."""
+        wizard = self._wizard_with_book(
+            self._book_sheets(apuntes_rows, lineas_rows, extra_sheets),
             **wizard_kwargs,
         )
         wizard.action_import()
@@ -667,13 +674,15 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertEqual(counterpart_line.account_id, counterpart_account)
         self.assertIn("aplicado", wizard.import_log)
 
-    def test_only_apuntes_file_raises_user_error(self):
-        """Solo el archivo de apuntes sin líneas → UserError."""
-        apuntes = self._make_apuntes_xlsx([
-            [10, 1000, 20250101, None, "Test", "DOC", 0, True, False, "R"],
-        ])
-        wizard = self._make_wizard(file_apuntes=self._enc(apuntes))
-        with self.assertRaises(UserError):
+    def test_book_without_lines_sheet_raises_user_error(self):
+        """Un libro sin la hoja Lineas_Apunte → UserError que la nombra."""
+        wizard = self._wizard_with_book({
+            "Apuntes": (
+                APUNTES_HEADER,
+                [[10, 1000, 20250101, None, "Test", "DOC", 0, True, False, "R"]],
+            ),
+        })
+        with self.assertRaisesRegex(UserError, "Lineas_Apunte"):
             wizard.action_import()
 
     def test_wizard_allows_inline_account_mapping_edition(self):
@@ -890,7 +899,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertFalse(move.line_ids.mapped("partner_id"))
 
     def test_import_does_not_create_partners(self):
-        """El importador no crea contactos nuevos."""
+        """El importador no crea contactos de personal."""
         self._ensure_basic_accounts()
         before = self.env["res.partner"].search_count([])
 
@@ -930,10 +939,9 @@ class TestAiciaAccountImporterWizard(TransactionCase):
             [("code", "=", code), ("company_ids", "in", [self.env.company.id])]
         )
 
-    def _wizard_with_files(self, apuntes_rows, lineas_rows):
-        return self._make_wizard(
-            file_apuntes=self._enc(self._make_apuntes_xlsx(apuntes_rows)),
-            file_lineas=self._enc(self._make_lineas_xlsx(lineas_rows)),
+    def _wizard_with_files(self, apuntes_rows, lineas_rows, extra_sheets=None):
+        return self._wizard_with_book(
+            self._book_sheets(apuntes_rows, lineas_rows, extra_sheets)
         )
 
     def _unknown_account_wizard(self):
@@ -947,7 +955,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
             ],
         )
 
-    def test_analyze_requires_both_files(self):
+    def test_analyze_requires_the_data_book(self):
         with self.assertRaises(UserError):
             self._make_wizard().action_analyze()
 
@@ -1396,8 +1404,8 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertEqual(credit_line.account_id, general)
         self.assertEqual(credit_line.partner_id, proveedor)
 
-    def test_partner_by_legacy_name_ambiguous_does_not_create_the_move(self):
-        """Dos socios con el mismo nombre: sin socio asignado y sin apunte."""
+    def test_partner_by_legacy_name_ambiguous_creates_a_new_partner(self):
+        """Dos socios con el mismo nombre: no se elige ninguno y se crea uno nuevo."""
         self._ensure_basic_accounts()
         self._ensure_account("400000", "Proveedores", "liability_payable")
         for _ in range(2):
@@ -1410,6 +1418,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
             "old_name": "Duplicado SL",
             "target_prefix": "400",
         })
+        existing = self.env["res.partner"].search([("name", "=", "Duplicado SL")])
         wizard = self._import(
             [[1, 100, 20250115, None, "Compra", "DOC", 1000, True, False, "R"]],
             [
@@ -1417,9 +1426,12 @@ class TestAiciaAccountImporterWizard(TransactionCase):
                 [1, 2, "400000888", 0, 0, "Proveedor", 1000, "H"],
             ],
         )
-        self.assertFalse(self._find_move_by_legacy_number("100"))
-        self.assertEqual(wizard.total_errors, 1)
-        self.assertEqual(wizard.total_created, 0)
+        self.assertEqual(wizard.total_created, 1)
+        credit_line = self._find_move_by_legacy_number("100").line_ids.filtered(
+            lambda line: line.credit > 0
+        )
+        self.assertNotIn(credit_line.partner_id, existing)
+        self.assertEqual(credit_line.partner_id.name, "Duplicado SL")
 
     def test_special_account_uses_the_existing_nine_digit_account(self):
         self._ensure_basic_accounts()
@@ -1547,8 +1559,8 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self._make_partner("Contacto 495", "495")
 
         wizard = self._import(
-            # Cabecera dice 9.999,99 € (céntimos × 10.000); las líneas, 1.576,00 €
-            [[1, 100, 20250115, None, "Gasto", "DOC", 9999990000, True, False, "R"]],
+            # Cabecera dice 9.999,99 €; las líneas suman 1.576,00 €
+            [[1, 100, 20250115, None, "Gasto", "DOC", 999999, True, False, "R"]],
             [
                 [1, 1, "610000495", 0, 0, "Gasto", 157600, "D"],
                 [1, 2, "572000001", 0, 0, "Pago", 157600, "H"],
@@ -1574,8 +1586,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self._make_partner("Contacto 495", "495")
 
         wizard = self._import(
-            # 1.576,00 € en la escala de la cabecera (céntimos × 10.000)
-            [[1, 100, 20250115, None, "Gasto", "DOC", 1576000000, True, False, "R"]],
+            [[1, 100, 20250115, None, "Gasto", "DOC", 157600, True, False, "R"]],
             [
                 [1, 1, "610000495", 0, 0, "Gasto", 157600, "D"],
                 [1, 2, "572000001", 0, 0, "Pago", 157600, "H"],
@@ -1587,14 +1598,33 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertEqual(wizard.total_created, 1)
         self.assertEqual(self._find_move_by_legacy_number("100").state, "posted")
 
-    def test_header_total_is_cents_times_ten_thousand(self):
+    def test_header_total_scale_of_2025_is_detected(self):
+        """Cabecera en céntimos × 10.000: solo avisa el asiento que no cuadra."""
+        self._ensure_basic_accounts()
+        self._make_partner("Contacto 495", "495")
+        wizard = self._import(
+            [
+                [1, 100, 20250115, None, "Cuadra", "DOC", 10000000, True, False, "R"],
+                [2, 101, 20250116, None, "Descuadre", "DOC", 50000000, 1, 0, "R"],
+            ],
+            [
+                [1, 1, "610000495", 0, 0, "Uno", 1000, "D"],
+                [1, 2, "572000001", 0, 0, "Uno", 1000, "H"],
+                [2, 1, "610000495", 0, 0, "Dos", 2000, "D"],
+                [2, 2, "572000001", 0, 0, "Dos", 2000, "H"],
+            ],
+        )
+        self.assertEqual(wizard.total_mismatches, 1)
+        self.assertIn("cabecera 50.00", wizard.import_log)
+        self.assertIn("céntimos × 10000", wizard.import_log)
+
+    def test_header_total_scale_defaults_to_cents(self):
         wizard = self._make_wizard()
-        self.assertEqual(wizard._header_total_to_cents(7990000), 799)
-        self.assertEqual(wizard._header_total_to_cents("421900000"), 42190)
-        self.assertIsNone(wizard._header_total_to_cents(None))
-        self.assertIsNone(wizard._header_total_to_cents(""))
-        with self.assertRaises(ValueError):
-            wizard._header_total_to_cents("mil")
+        apuntes = {1: {"importe_total": 1000}, 2: {"importe_total": None}}
+        lineas = {1: [{"cents": 1000, "tipo": "D"}, {"cents": 1000, "tipo": "H"}]}
+        self.assertEqual(wizard._apply_header_total_scale(apuntes, lineas), 1)
+        self.assertEqual(apuntes[1]["importe_total"], 1000)
+        self.assertIsNone(apuntes[2]["importe_total"])
 
     def test_import_with_invalid_header_total_has_no_mismatch(self):
         self._ensure_basic_accounts()
@@ -1804,17 +1834,12 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
     def test_import_skips_anulados(self):
         """Asientos anulados se omiten cuando skip_anulados=True."""
-        apuntes = self._make_apuntes_xlsx([
-            [5, 500, 20250115, None, "Anulado", "DOC", 0, True, True, "R"],
-        ])
-        lineas = self._make_lineas_xlsx([
-            [5, 1, "610000495", 0, 0, "Test", 10000, "D"],
-            [5, 2, "572000001", 0, 0, "Test", 10000, "H"],
-        ])
-        wizard = self._make_wizard(
-            file_apuntes=self._enc(apuntes),
-            file_lineas=self._enc(lineas),
-            skip_anulados=True,
+        wizard = self._wizard_with_files(
+            [[5, 500, 20250115, None, "Anulado", "DOC", 0, True, True, "R"]],
+            [
+                [5, 1, "610000495", 0, 0, "Test", 10000, "D"],
+                [5, 2, "572000001", 0, 0, "Test", 10000, "H"],
+            ],
         )
         with self.assertRaises(UserError):
             # No hay asientos válidos → UserError del _parse_apuntes
@@ -1822,83 +1847,56 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
     def test_import_skips_not_validated(self):
         """Asientos con Validado=False no se importan."""
-        apuntes = self._make_apuntes_xlsx([
-            [6, 600, 20250115, None, "No validado", "DOC", 0, False, False, "R"],
-        ])
-        lineas = self._make_lineas_xlsx([
-            [6, 1, "610000495", 0, 0, "Test", 10000, "D"],
-        ])
-        wizard = self._make_wizard(
-            file_apuntes=self._enc(apuntes), file_lineas=self._enc(lineas)
+        wizard = self._wizard_with_files(
+            [[6, 600, 20250115, None, "No validado", "DOC", 0, False, False, "R"]],
+            [[6, 1, "610000495", 0, 0, "Test", 10000, "D"]],
         )
         with self.assertRaises(UserError):
             wizard.action_import()
 
-    def test_import_reads_sheet_by_header_when_not_first(self):
-        """La hoja de apuntes se localiza por su cabecera, no por su posición."""
-        import openpyxl
-
+    def test_import_reads_sheets_by_header_when_renamed(self):
+        """Si las hojas no se llaman Apuntes y Lineas_Apunte, se buscan por cabecera."""
         self._ensure_basic_accounts()
-
-        wb = openpyxl.Workbook()
-        wb.active.title = "Resumen"
-        wb.active.append(["Total", 1])
-        ws = wb.create_sheet("Apuntes")
-        ws.append([
-            "ID_Apunte", "Numero_Apunte", "Fecha_Contable", "Fecha_Introduccion",
-            "Descripcion", "Numero_Documento", "Importe_Total", "Validado",
-            "Anulado", "Clase_Apunte",
-        ])
-        ws.append([5, 510, 20250115, None, "Hoja segunda", "DOC", 0, True, False, "R"])
-        buf = BytesIO()
-        wb.save(buf)
-        lineas = self._make_lineas_xlsx([
-            [5, 1, "610000495", 0, 0, "Test", 10000, "D"],
-            [5, 2, "572000001", 0, 0, "Test", 10000, "H"],
-        ])
-        wizard = self._make_wizard(
-            file_apuntes=self._enc(buf.getvalue()),
-            file_lineas=self._enc(lineas),
-        )
+        wizard = self._wizard_with_book({
+            "Resumen": (["Total", "Valor"], [["Asientos", 1]]),
+            "Cabeceras": (
+                APUNTES_HEADER,
+                [[5, 510, 20250115, None, "Renombrada", "DOC", 0, 1, 0, "R"]],
+            ),
+            "Detalle": (
+                LINEAS_HEADER,
+                [
+                    [5, 1, "610000495", 0, 0, "Test", 10000, "D"],
+                    [5, 2, "572000001", 0, 0, "Test", 10000, "H"],
+                ],
+            ),
+        })
         wizard.action_import()
         self.assertTrue(self._find_move_by_legacy_number("510"))
-
-    def _make_reordered_files(self):
-        """Apuntes y líneas con las columnas en el orden de la exportación nueva."""
-        import openpyxl
-
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Apuntes"
-        ws.append([
-            "ID_Apunte", "Numero_Apunte", "Fecha_Contable", "Fecha_Introduccion",
-            "Importe_Total", "Validado", "Anulado", "Descripcion",
-            "Numero_Documento", "Clase_Apunte",
-        ])
-        ws.append([11, 1100, 20250115, None, 0, True, False, "Orden nuevo", "DOC", "R"])
-        buf_apuntes = BytesIO()
-        wb.save(buf_apuntes)
-
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Lineas_Apunte"
-        ws.append([
-            "ID_Apunte", "ID_Linea", "ID_Departamento", "ID_Proyecto",
-            "Importe", "Cuenta_Contable", "Descripcion", "Tipo_Contable",
-        ])
-        ws.append([11, 1, 0, 0, 10000, "610000495", "Test", "D"])
-        ws.append([11, 2, 0, 0, 10000, "572000001", "Test", "H"])
-        buf_lineas = BytesIO()
-        wb.save(buf_lineas)
-        return buf_apuntes.getvalue(), buf_lineas.getvalue()
 
     def test_import_reads_columns_by_header_name(self):
         """Las columnas se localizan por cabecera aunque cambie su orden."""
         self._ensure_basic_accounts()
-        apuntes, lineas = self._make_reordered_files()
-        wizard = self._make_wizard(
-            file_apuntes=self._enc(apuntes), file_lineas=self._enc(lineas)
-        )
+        wizard = self._wizard_with_book({
+            "Apuntes": (
+                [
+                    "ID_Apunte", "Numero_Apunte", "Fecha_Contable",
+                    "Fecha_Introduccion", "Importe_Total", "Validado", "Anulado",
+                    "Descripcion", "Numero_Documento", "Clase_Apunte",
+                ],
+                [[11, 1100, 20250115, None, 0, True, False, "Orden nuevo", "DOC", "R"]],
+            ),
+            "Lineas_Apunte": (
+                [
+                    "ID_Apunte", "ID_Linea", "ID_Departamento", "ID_Proyecto",
+                    "Importe", "Cuenta_Contable", "Descripcion", "Tipo_Contable",
+                ],
+                [
+                    [11, 1, 0, 0, 10000, "610000495", "Test", "D"],
+                    [11, 2, 0, 0, 10000, "572000001", "Test", "H"],
+                ],
+            ),
+        })
         wizard.action_import()
         move = self._find_move_by_legacy_number("1100")
         self.assertTrue(move)
@@ -1906,22 +1904,16 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
     def test_missing_column_error_names_it(self):
         """Si falta una columna obligatoria, el error indica cuál."""
-        import openpyxl
-
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Apuntes"
-        ws.append([
-            "ID_Apunte", "Numero_Apunte", "Fecha_Contable", "Descripcion",
-            "Numero_Documento", "Importe_Total", "Anulado", "Clase_Apunte",
-        ])
-        ws.append([12, 1200, 20250115, "Sin validado", "DOC", 0, False, "R"])
-        buf = BytesIO()
-        wb.save(buf)
-        wizard = self._make_wizard(
-            file_apuntes=self._enc(buf.getvalue()),
-            file_lineas=self._enc(self._make_lineas_xlsx([])),
-        )
+        wizard = self._wizard_with_book({
+            "Apuntes": (
+                [
+                    "ID_Apunte", "Numero_Apunte", "Fecha_Contable", "Descripcion",
+                    "Numero_Documento", "Importe_Total", "Anulado", "Clase_Apunte",
+                ],
+                [[12, 1200, 20250115, "Sin validado", "DOC", 0, False, "R"]],
+            ),
+            "Lineas_Apunte": (LINEAS_HEADER, []),
+        })
         with self.assertRaisesRegex(UserError, "Validado"):
             wizard.action_import()
 
@@ -1944,12 +1936,8 @@ class TestAiciaAccountImporterWizard(TransactionCase):
 
     def test_no_valid_entries_error_names_sheet(self):
         """El error indica la hoja leída y cuántas filas tenían ID_Apunte."""
-        apuntes = self._make_apuntes_xlsx([
-            [9, 900, 20250115, None, "No validado", "DOC", 0, 0, 0, "R"],
-        ])
-        wizard = self._make_wizard(
-            file_apuntes=self._enc(apuntes),
-            file_lineas=self._enc(self._make_lineas_xlsx([])),
+        wizard = self._wizard_with_files(
+            [[9, 900, 20250115, None, "No validado", "DOC", 0, 0, 0, "R"]], []
         )
         with self.assertRaisesRegex(
             UserError, "Hoja leída: 'Apuntes'.*filas con ID_Apunte: 1"
@@ -2150,3 +2138,280 @@ class TestAiciaAccountImporterWizard(TransactionCase):
                 line.analytic_distribution,
                 "Sin ID_Proyecto no debe asignarse distribución analítica",
             )
+
+    # ── Tests: hojas opcionales del libro de datos ──────────────────────────
+
+    def _supplier_entry(self, supplier_account="400000777"):
+        return (
+            [[1, 100, 20260115, None, "Compra", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "600000001", 0, 0, "Compra", 1000, "D"],
+                [1, 2, supplier_account, 0, 0, "Proveedor", 1000, "H"],
+            ],
+        )
+
+    def test_plan_contable_name_creates_the_missing_supplier(self):
+        """Proveedor sin socio: se crea con el nombre del Plan_Contable y su código."""
+        self._ensure_basic_accounts()
+        general = self._ensure_account("400000", "Proveedores", "liability_payable")
+        self._ensure_account("600000", "Compras test", "expense")
+        plan = {
+            "Plan_Contable": (PLAN_HEADER, [["400000777", "NUEVO PROVEEDOR SL", 9]])
+        }
+
+        wizard = self._import(*self._supplier_entry(), extra_sheets=plan)
+
+        self.assertEqual(wizard.total_created, 1)
+        credit_line = self._find_move_by_legacy_number("100").line_ids.filtered(
+            lambda line: line.credit > 0
+        )
+        partner = credit_line.partner_id
+        self.assertEqual(credit_line.account_id, general)
+        self.assertEqual(partner.name, "NUEVO PROVEEDOR SL")
+        self.assertEqual(partner.supplier_rank, 1)
+        self.assertEqual(
+            wizard._resolve_partner_by_aicia_code("777", "supplier"), partner
+        )
+        self.assertIn("proveedores o clientes creados", wizard.import_log)
+
+    def test_plan_contable_name_finds_the_existing_customer(self):
+        """Cliente con ese nombre: se usa y no se crea otro."""
+        self._ensure_basic_accounts()
+        self._ensure_account("430000", "Clientes", "asset_receivable")
+        cliente = self.env["res.partner"].create(
+            {"name": "Cliente Conocido SA", "customer_rank": 1}
+        )
+        before = self.env["res.partner"].search_count([])
+        plan = {
+            "Plan_Contable": (PLAN_HEADER, [["430000555", "CLIENTE CONOCIDO SA", 9]])
+        }
+
+        self._import(
+            [[1, 100, 20260115, None, "Cobro", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "572000001", 0, 0, "Banco", 1000, "D"],
+                [1, 2, "430000555", 0, 0, "Cliente", 1000, "H"],
+            ],
+            extra_sheets=plan,
+        )
+
+        self.assertEqual(self.env["res.partner"].search_count([]), before)
+        credit_line = self._find_move_by_legacy_number("100").line_ids.filtered(
+            lambda line: line.credit > 0
+        )
+        self.assertEqual(credit_line.partner_id, cliente)
+
+    def test_analysis_proposes_the_plan_contable_name(self):
+        self._ensure_basic_accounts()
+        self._ensure_account("400000", "Proveedores", "liability_payable")
+        self._ensure_account("600000", "Compras test", "expense")
+        plan = {
+            "Plan_Contable": (PLAN_HEADER, [["400000777", "NUEVO PROVEEDOR SL", 9]])
+        }
+        wizard = self._wizard_with_files(*self._supplier_entry(), extra_sheets=plan)
+
+        wizard.action_analyze()
+        wizard.pending_partner_ids.new_partner_name = "Nombre corregido"
+        wizard.action_analyze()
+
+        self.assertEqual(
+            wizard.pending_partner_ids.new_partner_name, "Nombre corregido"
+        )
+
+    def test_plan_contable_reads_only_supplier_and_customer_accounts(self):
+        wizard = self._make_wizard()
+        content = self._make_book({
+            "Plan_Contable": (
+                PLAN_HEADER,
+                [
+                    ["400", "PROVEEDORES", 3],
+                    ["400000002", "COSELA, S.L.", 9],
+                    ["430000006", "INERCO, S.A.", 9],
+                    ["610000004", "SGB EMPLEADO", 9],
+                    ["436000013", "", 9],
+                ],
+            ),
+        })
+        wb = wizard._open_workbook(content, "Datos2026.xlsx")
+        self.assertEqual(
+            wizard._parse_partner_names(wb["Plan_Contable"]),
+            {"400000002": "COSELA, S.L.", "430000006": "INERCO, S.A."},
+        )
+
+    def test_personal_sheet_loads_the_employee_codes(self):
+        """La hoja Personal asigna el código AICIA al contacto con ese NIF."""
+        self._ensure_basic_accounts()
+        persona = self.env["res.partner"].create(
+            {"name": "PEREZ LOPEZ, ANA", "vat": "12345678Z"}
+        )
+        personal = {
+            "Personal": (PERSONAL_HEADER, [[77, "PEREZ LOPEZ, ANA", "12345678Z"]])
+        }
+
+        wizard = self._import(
+            [[1, 100, 20260115, None, "Gasto", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "610000077", 0, 0, "Gasto", 1000, "D"],
+                [1, 2, "572000001", 0, 0, "Pago", 1000, "H"],
+            ],
+            extra_sheets=personal,
+        )
+
+        self.assertEqual(wizard.total_warnings, 0)
+        debit_line = self._find_move_by_legacy_number("100").line_ids.filtered(
+            lambda line: line.debit > 0
+        )
+        self.assertEqual(debit_line.partner_id, persona)
+        self.assertIn("Hoja Personal: 1 códigos de empleado creados", wizard.import_log)
+
+    def test_projects_sheet_creates_only_the_missing_analytic_accounts(self):
+        self._ensure_basic_accounts()
+        self._make_partner("Contacto 495", "495")
+        existing = self._ensure_analytic_account("9900", "Nombre en Odoo")
+        projects = {
+            "Proyectos": (
+                PROYECTOS_HEADER,
+                [
+                    [0, 9900, "NOMBRE EN EL LEGADO"],
+                    [3, 9901, "PROYECTO NUEVO"],
+                    [4, 9901, "FILA REPETIDA"],
+                    [5, 9902, None],
+                ],
+            )
+        }
+
+        wizard = self._import(
+            [[1, 100, 20260115, None, "Gasto", "DOC", 1000, True, False, "R"]],
+            [
+                [1, 1, "610000495", 3, 9901, "Gasto", 1000, "D"],
+                [1, 2, "572000001", 0, 9900, "Pago", 1000, "H"],
+            ],
+            extra_sheets=projects,
+        )
+
+        Analytic = self.env["account.analytic.account"]
+        created = Analytic.search([("code", "=", "9901")])
+        self.assertEqual(created.name, "PROYECTO NUEVO")
+        self.assertEqual(Analytic.search([("code", "=", "9902")]).name, "Proyecto 9902")
+        self.assertEqual(existing.name, "Nombre en Odoo")
+        debit_line = self._find_move_by_legacy_number("100").line_ids.filtered(
+            lambda line: line.debit > 0
+        )
+        self.assertEqual(debit_line.analytic_distribution, {str(created.id): 100.0})
+        self.assertEqual(wizard.total_project_differences, 0)
+
+    def test_load_projects_without_any_plan_raises(self):
+        wizard = self._make_wizard()
+        with patch.object(
+            type(self.env["account.analytic.plan"]),
+            "search",
+            return_value=self.env["account.analytic.plan"],
+        ), patch.object(
+            type(self.env["account.analytic.account"]),
+            "search",
+            return_value=self.env["account.analytic.account"],
+        ):
+            with self.assertRaisesRegex(UserError, "plan analítico"):
+                wizard._load_projects({"9903": "Sin plan"})
+
+    # ── Tests: cuadre por proyecto ───────────────────────────────────────────
+
+    def test_project_without_analytic_account_appears_in_the_balance_check(self):
+        """Un proyecto sin cuenta analítica no cuadra: se lista con su motivo."""
+        self._ensure_basic_accounts()
+        self._make_partner("Contacto 495", "495")
+        self._ensure_analytic_account("9910", "Proyecto con cuenta")
+
+        wizard = self._import(
+            [[1, 100, 20260115, None, "Gasto", "DOC", 1500, True, False, "R"]],
+            [
+                [1, 1, "610000495", 0, 9910, "Gasto", 1000, "D"],
+                [1, 2, "610000495", 0, 9911, "Gasto", 500, "D"],
+                [1, 3, "572000001", 0, 9910, "Pago", 1500, "H"],
+            ],
+        )
+
+        self.assertEqual(wizard.total_project_differences, 1)
+        self.assertIn("9911", wizard.import_log)
+        self.assertIn("Sin cuenta analítica con ese código", wizard.import_log)
+
+    def test_project_balance_splits_results_and_balance_sheet(self):
+        wizard = self._make_wizard()
+        lineas = {
+            1: [
+                {"cuenta": "610000495", "tipo": "D", "cents": 1000, "id_proyecto": 7},
+                {"cuenta": "572000001", "tipo": "H", "cents": 1000, "id_proyecto": 7},
+                {"cuenta": "700000001", "tipo": "H", "cents": 50, "id_proyecto": None},
+            ]
+        }
+        apuntes = {1: {"numero": 999, "fecha": date(2026, 1, 15)}}
+        check = wizard._check_project_balances(apuntes, lineas, {"7": "Siete"})
+        self.assertEqual(check["projects"], 1)
+        diff = check["differences"][0]
+        self.assertEqual(diff["name"], "Siete")
+        self.assertEqual(diff["excel"], [10.0, -10.0])
+        self.assertEqual(diff["odoo"], [0.0, 0.0])
+
+    def test_project_with_two_analytic_accounts_gives_its_reason(self):
+        wizard = self._make_wizard()
+        lineas = {
+            1: [{"cuenta": "610000495", "tipo": "D", "cents": 1000, "id_proyecto": 0}]
+        }
+        apuntes = {1: {"numero": 998, "fecha": date(2026, 1, 15)}}
+        with patch.object(
+            type(wizard),
+            "_odoo_project_balances",
+            return_value=({}, {"0": 2}),
+        ):
+            check = wizard._check_project_balances(apuntes, lineas)
+        self.assertEqual(
+            check["differences"][0]["reason"],
+            "Varias cuentas analíticas con ese código",
+        )
+
+    def test_project_balance_html_lists_only_the_first_samples(self):
+        wizard = self._make_wizard()
+        differences = [
+            {
+                "code": str(code),
+                "name": "",
+                "excel": [1.0, 0.0],
+                "odoo": [0.0, 0.0],
+                "reason": "Motivo",
+            }
+            for code in range(3)
+        ]
+        with patch(
+            "odoo.addons.aicia_account_importer.wizard."
+            "aicia_account_importer_wizard.PROJECT_BALANCE_SAMPLES",
+            2,
+        ):
+            html = wizard._project_balance_html(
+                {"projects": 3, "differences": differences}
+            )
+        self.assertIn("3 de 3 proyectos", html)
+        self.assertIn("1 proyectos más", html)
+
+    def test_same_entry_number_in_another_year_is_imported(self):
+        """El legado numera desde 1 cada año: el Nº 100 de 2026 no es el de 2025."""
+        self._ensure_basic_accounts()
+        self._make_partner("Contacto 495", "495")
+        lineas = [
+            [1, 1, "610000495", 0, 0, "Gasto", 1000, "D"],
+            [1, 2, "572000001", 0, 0, "Pago", 1000, "H"],
+        ]
+        self._import(
+            [[1, 100, 20250115, None, "2025", "DOC", 1000, True, False, "R"]], lineas
+        )
+        wizard = self._import(
+            [[1, 100, 20260115, None, "2026", "DOC", 1000, True, False, "R"]], lineas
+        )
+        repeated = self._import(
+            [[1, 100, 20260320, None, "2026 otra vez", "DOC", 1000, True, False, "R"]],
+            lineas,
+        )
+
+        self.assertEqual(wizard.total_created, 1)
+        self.assertEqual(repeated.total_skipped, 1)
+        moves = self.env["account.move"].search([("numero_asiento_aicia", "=", "100")])
+        self.assertEqual(sorted(move.date.year for move in moves), [2025, 2026])

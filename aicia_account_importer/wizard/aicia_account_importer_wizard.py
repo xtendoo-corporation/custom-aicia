@@ -20,24 +20,34 @@ except ImportError:
     openpyxl = None
 
 # ---------------------------------------------------------------------------
-# Estructura del Excel de origen (sistema contable legado AICIA):
+# Estructura del Excel de origen (sistema contable legado AICIA): un único libro
+# (DatosAAAA.xlsx) con una hoja por tabla del legado. Se usan estas hojas:
 #
-#  Apuntes2025.xlsx — hoja "Apuntes"  (cabecera del asiento)
+#  - Apuntes y Lineas_Apunte (obligatorias): los asientos, ver abajo.
+#  - Personal (opcional): ID_Personal, Nombre, NIF → códigos AICIA de empleado.
+#  - Proyectos (opcional): ID_Proyecto, Nombre → cuentas analíticas que falten.
+#  - Plan_Contable (opcional): ID_Plan, Nombre → nombre del proveedor o cliente
+#    de cada cuenta de 9 dígitos, para buscarlo o crearlo.
+#  Las hojas se buscan por su nombre; Apuntes y Lineas_Apunte también por su
+#  cabecera. El resto de hojas del libro no se leen.
+#
+#  Hoja "Apuntes"  (cabecera del asiento)
 #    Col 0: ID_Apunte          → clave de unión con Lineas_Apunte
 #    Col 1: Numero_Apunte      → referencia del asiento (numero_asiento_aicia)
 #    Col 2: Fecha_Contable     → entero YYYYMMDD  (ej: 20250103)
 #    Col 3: Fecha_Introduccion → datetime (no se usa)
 #    Col 4: Descripcion        → nombre del asiento
 #    Col 5: Numero_Documento   → referencia adicional
-#    Col 6: Importe_Total      → céntimos × 10.000 (HEADER_TOTAL_SCALE); NO se usa
-#                                como total. Si no coincide con la suma de las
-#                                líneas solo se anota en el log
+#    Col 6: Importe_Total      → céntimos (2026) o céntimos × 10.000 (2025): la
+#                                escala se detecta por fichero. NO se usa como
+#                                total; si no coincide con la suma de las líneas
+#                                solo se anota en el log
 #    Col 7: Validado           → True/False; solo se importan los True
 #    Col 8: Anulado            → True/False; se omiten los True si skip_anulados
 #    Col 9: Clase_Apunte       → no se usa
 #
-#  Lineas_Apunte2025.xlsx — hoja "Lineas_Apunte"  (líneas contables)
-#    Col 0: ID_Apunte          → clave de unión con Apuntes (col 0 de ambos ficheros)
+#  Hoja "Lineas_Apunte"  (líneas contables)
+#    Col 0: ID_Apunte          → clave de unión con Apuntes
 #    Col 1: ID_Linea           → identificador de línea (no se usa)
 #    Col 2: Cuenta_Contable    → 9 dígitos (ej: 610000495)
 #    Col 3: ID_Departamento    → no se usa
@@ -144,9 +154,18 @@ EMPLOYEE_MAIN_ACCOUNTS = {
     "629000": "Otros servicios",
     "640000": "Sueldos y salarios",
 }
-# Importe_Total de la cabecera viene en céntimos × 10.000 (7,99 € → 7.990.000);
-# las líneas vienen en céntimos.
-HEADER_TOTAL_SCALE = 10000
+# Escalas posibles de Importe_Total respecto a los céntimos de las líneas: la
+# exportación de 2026 trae céntimos y la de 2025 céntimos × 10.000 (7,99 € →
+# 7.990.000). Se usa la que cuadra con más asientos; si empatan, la primera.
+HEADER_TOTAL_SCALES = (1, 10000)
+# Hojas del libro de datos
+SHEET_APUNTES = "Apuntes"
+SHEET_LINEAS = "Lineas_Apunte"
+SHEET_PERSONAL = "Personal"
+SHEET_PROYECTOS = "Proyectos"
+SHEET_PLAN = "Plan_Contable"
+# Proyectos con diferencias que se listan en el cuadre del log
+PROJECT_BALANCE_SAMPLES = 200
 # Cuentas legadas de ejemplo que se muestran por cada subcuenta pendiente
 PENDING_LEGACY_SAMPLES = 5
 # Descripciones de línea distintas que se muestran por cada socio pendiente
@@ -274,14 +293,12 @@ class AiciaAccountImporterWizard(models.TransientModel):
     _description = "Importador de Apuntes Contables AICIA"
 
     # ── Ficheros ─────────────────────────────────────────────────────────────
-    file_apuntes = fields.Binary(
-        string="Apuntes2025.xlsx  (cabecera de asientos)",
+    file_datos = fields.Binary(
+        string="Libro de datos (DatosAAAA.xlsx)",
+        help="Exportación completa del legado con las hojas Apuntes, "
+        "Lineas_Apunte y, si están, Personal, Proyectos y Plan_Contable.",
     )
-    filename_apuntes = fields.Char()
-    file_lineas = fields.Binary(
-        string="Lineas_Apunte2025.xlsx  (líneas contables)",
-    )
-    filename_lineas = fields.Char()
+    filename_datos = fields.Char()
 
     # ── Configuración ────────────────────────────────────────────────────────
     move_state = fields.Selection(
@@ -351,6 +368,10 @@ class AiciaAccountImporterWizard(models.TransientModel):
     )
     total_mismatches = fields.Integer(
         string="Asientos con total de cabecera ≠ suma de líneas (informativo)",
+        readonly=True,
+    )
+    total_project_differences = fields.Integer(
+        string="Proyectos cuyo saldo en Odoo no cuadra con el Excel",
         readonly=True,
     )
     total_debe = fields.Float(
@@ -460,20 +481,23 @@ class AiciaAccountImporterWizard(models.TransientModel):
     def action_analyze(self):
         """Paso previo: lista las subcuentas y los socios que faltan para importar."""
         self.ensure_one()
-        apuntes, lineas_by_apunte = self._read_import_files()
-        self._analyze_pending(apuntes, lineas_by_apunte)
+        data = self._read_import_files()
+        self._analyze_pending(
+            data["apuntes"], data["lineas_by_apunte"], data["partner_names"]
+        )
         self.state = "review"
         return self._action_reopen()
 
     def action_import(self):
-        """Punto de entrada: cruza los dos Excel y crea los account.move.
+        """Punto de entrada: lee el libro de datos y crea los account.move.
 
         Repite el análisis previo. Si alguna subcuenta pendiente no tiene nombre,
-        no importa nada y vuelve al paso de revisión. Si no, crea las subcuentas
-        pendientes, guarda los códigos AICIA de los socios elegidos e importa.
+        no importa nada y vuelve al paso de revisión. Si no, crea las cuentas
+        analíticas y los códigos de empleado que falten, las subcuentas
+        pendientes y los proveedores o clientes nuevos, e importa.
         """
         self.ensure_one()
-        if not self.file_apuntes and not self.file_lineas:
+        if not self.file_datos:
             return self._action_apply_account_mappings_to_existing_move_lines()
 
         activity_log = []
@@ -482,13 +506,17 @@ class AiciaAccountImporterWizard(models.TransientModel):
             "info",
             _("Iniciando importación de apuntes contables AICIA."),
         )
-        apuntes, lineas_by_apunte = self._read_import_files(activity_log)
-        self._analyze_pending(apuntes, lineas_by_apunte)
+        data = self._read_import_files(activity_log)
+        apuntes = data["apuntes"]
+        lineas_by_apunte = data["lineas_by_apunte"]
+        self._analyze_pending(apuntes, lineas_by_apunte, data["partner_names"])
         if self.unnamed_account_count:
             self.state = "review"
             return self._action_reopen()
+        self._load_projects(data["projects"], activity_log)
+        self._load_personal_codes(data["personal"], activity_log)
         created_accounts = self._create_pending_accounts()
-        self._assign_pending_partner_codes()
+        self._resolve_pending_partners(activity_log)
 
         # Reglas de mapeo manual de cuentas (vacías por defecto)
         account_mapping = self._get_account_mapping_rules()
@@ -499,7 +527,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
             % len(account_mapping.get("prefixes", account_mapping)),
         )
         runtime = self._prepare_import_runtime(
-            apuntes, lineas_by_apunte, account_mapping
+            apuntes, lineas_by_apunte, account_mapping, data["partner_names"]
         )
         results = []
         created = skipped = errors = warnings = 0
@@ -610,6 +638,9 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 "errors": errors,
             },
         )
+        project_balance = self._check_project_balances(
+            apuntes, lineas_by_apunte, data["projects"]
+        )
 
         self.write(
             {
@@ -619,6 +650,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 "total_errors": errors,
                 "total_warnings": warnings,
                 "total_mismatches": len(mismatches),
+                "total_project_differences": len(project_balance["differences"]),
                 "total_accounts_created": len(created_accounts),
                 "total_debe": total_debe_cents / 100,
                 "total_haber": total_haber_cents / 100,
@@ -633,6 +665,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
                     },
                     mismatches=mismatches,
                     created_accounts=created_accounts,
+                    project_balance=project_balance,
                 ),
             }
         )
@@ -652,39 +685,154 @@ class AiciaAccountImporterWizard(models.TransientModel):
         }
 
     def _read_import_files(self, activity_log=None):
-        """Lee los dos Excel. Devuelve (apuntes, lineas_by_apunte)."""
-        if not self.file_apuntes or not self.file_lineas:
-            raise UserError(
-                _("Debes subir los dos archivos Excel antes de importar.")
-            )
+        """Lee el libro de datos.
+
+        Devuelve un dict con ``apuntes``, ``lineas_by_apunte``, ``personal``
+        (filas de la hoja Personal o None), ``projects`` ({código: nombre} o None)
+        y ``partner_names`` ({cuenta de 9 dígitos: nombre} de proveedores y
+        clientes).
+        """
+        if not self.file_datos:
+            raise UserError(_("Debes subir el libro de datos antes de importar."))
         if not openpyxl:
             raise UserError(
                 _("La librería 'openpyxl' no está instalada en el servidor.")
             )
-        if activity_log is None:
-            activity_log = []
+        label = self.filename_datos or "DatosAAAA.xlsx"
+        wb = self._open_workbook(b64decode(self.file_datos), label)
 
         self._append_import_activity(
-            activity_log, "info", _("Leyendo archivo de apuntes.")
+            activity_log, "info", _("Leyendo hoja %s.") % SHEET_APUNTES
         )
-        apuntes = self._parse_apuntes(b64decode(self.file_apuntes))
+        apuntes = self._parse_apuntes(
+            self._required_sheet(wb, SHEET_APUNTES, "Numero_Apunte", label)
+        )
         self._append_import_activity(
             activity_log,
             "success",
             _("%d cabeceras de asiento válidas leídas.") % len(apuntes),
         )
-
         self._append_import_activity(
-            activity_log, "info", _("Leyendo archivo de líneas.")
+            activity_log, "info", _("Leyendo hoja %s.") % SHEET_LINEAS
         )
-        lineas_by_apunte = self._parse_lineas(b64decode(self.file_lineas))
+        lineas_by_apunte = self._parse_lineas(
+            self._required_sheet(wb, SHEET_LINEAS, "Cuenta_Contable", label)
+        )
         total_lineas = sum(len(lineas) for lineas in lineas_by_apunte.values())
         self._append_import_activity(
             activity_log,
             "success",
             _("%d líneas contables leídas.") % total_lineas,
         )
-        return apuntes, lineas_by_apunte
+        scale = self._apply_header_total_scale(apuntes, lineas_by_apunte)
+        if scale != 1:
+            self._append_import_activity(
+                activity_log,
+                "info",
+                _("Importe_Total de la cabecera en céntimos × %d.") % scale,
+            )
+
+        personal_sheet = self._optional_sheet(wb, SHEET_PERSONAL)
+        project_sheet = self._optional_sheet(wb, SHEET_PROYECTOS)
+        plan_sheet = self._optional_sheet(wb, SHEET_PLAN)
+        return {
+            "apuntes": apuntes,
+            "lineas_by_apunte": lineas_by_apunte,
+            "personal": (
+                self.env["aicia.partner.code.import.wizard"]._rows_from_sheet(
+                    personal_sheet
+                )
+                if personal_sheet
+                else None
+            ),
+            "projects": self._parse_projects(project_sheet) if project_sheet else None,
+            "partner_names": (
+                self._parse_partner_names(plan_sheet) if plan_sheet else {}
+            ),
+        }
+
+    def _required_sheet(self, wb, sheet_name, header_name, label):
+        """Hoja por nombre o, si no, la que tiene esa columna; si no, UserError."""
+        sheet = self._optional_sheet(wb, sheet_name) or self._select_worksheet(
+            wb, header_name
+        )
+        if not sheet:
+            raise UserError(
+                _("El libro %(label)s no tiene la hoja %(sheet)s.")
+                % {"label": label, "sheet": sheet_name}
+            )
+        return sheet
+
+    @staticmethod
+    def _optional_sheet(wb, sheet_name):
+        """Hoja con ese nombre exacto, o None."""
+        return wb[sheet_name] if sheet_name in wb.sheetnames else None
+
+    def _parse_projects(self, ws):
+        """Hoja Proyectos → {ID_Proyecto: Nombre}; se queda con la primera fila."""
+        c = self._column_indexes(
+            ws, {"id": "ID_Proyecto", "name": "Nombre"}, SHEET_PROYECTOS
+        )
+        projects = {}
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            code = self._project_code(self._cell(row, c["id"]))
+            if code is not None:
+                name = str(self._cell(row, c["name"]) or "").strip()
+                projects.setdefault(code, name)
+        return projects
+
+    def _parse_partner_names(self, ws):
+        """Hoja Plan_Contable → {cuenta de 9 dígitos: nombre} de terceros."""
+        c = self._column_indexes(
+            ws, {"code": "ID_Plan", "name": "Nombre"}, SHEET_PLAN
+        )
+        names = {}
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            code = str(self._cell(row, c["code"]) or "").strip()
+            name = str(self._cell(row, c["name"]) or "").strip()
+            partner_type = PARTNER_TYPE_BY_ACCOUNT_GROUP.get(code[:3])
+            if len(code) == 9 and name and partner_type in PARTNER_REQUIRED_TYPES:
+                names[code] = name
+        return names
+
+    @staticmethod
+    def _project_code(value):
+        """ID_Proyecto como texto ("0", "2187"), o None si está vacío."""
+        if value is None or value == "":
+            return None
+        try:
+            return str(int(float(value)))
+        except (ValueError, TypeError):
+            return str(value).strip() or None
+
+    def _apply_header_total_scale(self, apuntes, lineas_by_apunte):
+        """Pasa Importe_Total a céntimos con la escala que cuadra con las líneas.
+
+        Devuelve la escala usada (ver HEADER_TOTAL_SCALES).
+        """
+        debe_by_apunte = {
+            id_apunte: sum(
+                linea["cents"] for linea in lineas if linea["tipo"] == "D"
+            )
+            for id_apunte, lineas in lineas_by_apunte.items()
+        }
+        totals = {
+            id_apunte: cabecera["importe_total"]
+            for id_apunte, cabecera in apuntes.items()
+            if cabecera["importe_total"] is not None
+        }
+
+        def matches(scale):
+            return sum(
+                1
+                for id_apunte, total in totals.items()
+                if total == debe_by_apunte.get(id_apunte, 0) * scale
+            )
+
+        scale = max(HEADER_TOTAL_SCALES, key=matches)
+        for id_apunte, total in totals.items():
+            apuntes[id_apunte]["importe_total"] = int(round(total / scale))
+        return scale
 
     @api.depends("pending_account_ids.name")
     def _compute_unnamed_account_count(self):
@@ -695,7 +843,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 )
             )
 
-    def _analyze_pending(self, apuntes, lineas_by_apunte):
+    def _analyze_pending(self, apuntes, lineas_by_apunte, partner_names=None):
         """Calcula las subcuentas que no existen y los socios que faltan.
 
         Resuelve cada línea igual que la importación. Conserva lo que el usuario
@@ -703,7 +851,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
         """
         account_mapping = self._get_account_mapping_rules()
         runtime = self._prepare_import_runtime(
-            apuntes, lineas_by_apunte, account_mapping
+            apuntes, lineas_by_apunte, account_mapping, partner_names
         )
         accounts = {}
         partners = {}
@@ -760,7 +908,12 @@ class AiciaAccountImporterWizard(models.TransientModel):
             return
         entry = partners.setdefault(
             (partner_type, code),
-            {"legacy_account_code": legacy_code, "lines": 0, "descriptions": []},
+            {
+                "legacy_account_code": legacy_code,
+                "lines": 0,
+                "descriptions": [],
+                "name": self._legacy_partner_name(legacy_code, runtime),
+            },
         )
         entry["lines"] += 1
         # Pista para elegir el socio a mano: la descripción suele llevar su nombre
@@ -778,7 +931,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
             pending.code: pending for pending in self.pending_account_ids
         }
         previous_partners = {
-            (pending.partner_type, pending.code): pending.partner_id
+            (pending.partner_type, pending.code): pending
             for pending in self.pending_partner_ids
         }
         account_vals = []
@@ -803,18 +956,23 @@ class AiciaAccountImporterWizard(models.TransientModel):
                     vals["name"] = previous.name
                     vals["name_source"] = previous.name_source
             account_vals.append(vals)
-        partner_vals = [
-            {
-                "partner_type": partner_type,
-                "code": code,
-                "legacy_account_code": entry["legacy_account_code"],
-                "line_count": entry["lines"],
-                "line_descriptions": " | ".join(entry["descriptions"]),
-                "partner_id": previous_partners.get((partner_type, code), False)
-                and previous_partners[(partner_type, code)].id,
-            }
-            for (partner_type, code), entry in sorted(partners.items())
-        ]
+        partner_vals = []
+        for (partner_type, code), entry in sorted(partners.items()):
+            previous = previous_partners.get((partner_type, code))
+            partner_vals.append(
+                {
+                    "partner_type": partner_type,
+                    "code": code,
+                    "legacy_account_code": entry["legacy_account_code"],
+                    "line_count": entry["lines"],
+                    "line_descriptions": " | ".join(entry["descriptions"]),
+                    "new_partner_name": (
+                        previous.new_partner_name if previous else entry["name"]
+                    )
+                    or False,
+                    "partner_id": previous.partner_id.id if previous else False,
+                }
+            )
         self.pending_account_ids.unlink()
         self.pending_partner_ids.unlink()
         self.write(
@@ -896,10 +1054,29 @@ class AiciaAccountImporterWizard(models.TransientModel):
             created[pending.code] = (name, pending.line_count)
         return created
 
-    def _assign_pending_partner_codes(self):
-        """Guarda el código AICIA en el socio elegido para cada pendiente."""
+    def _resolve_pending_partners(self, activity_log=None):
+        """Da socio a cada proveedor o cliente pendiente y le guarda el código.
+
+        Usa el socio elegido por el usuario; si no eligió ninguno, crea el
+        contacto con el nombre propuesto (Plan_Contable). Sin ninguno de los dos,
+        sus apuntes no se importan. Devuelve los contactos creados.
+        """
         PartnerCode = self.env["aicia.partner.code"]
-        for pending in self.pending_partner_ids.filtered("partner_id"):
+        Partner = self.env["res.partner"]
+        created = Partner.browse()
+        for pending in self.pending_partner_ids:
+            partner = pending.partner_id
+            name = (pending.new_partner_name or "").strip()
+            if not partner and name:
+                rank_field = (
+                    "supplier_rank"
+                    if pending.partner_type == "supplier"
+                    else "customer_rank"
+                )
+                partner = Partner.create({"name": name, rank_field: 1})
+                created |= partner
+            if not partner:
+                continue
             domain = [
                 ("partner_type", "=", pending.partner_type),
                 ("code", "=", pending.code),
@@ -907,11 +1084,190 @@ class AiciaAccountImporterWizard(models.TransientModel):
             if not PartnerCode.search_count(domain, limit=1):
                 PartnerCode.create(
                     {
-                        "partner_id": pending.partner_id.id,
+                        "partner_id": partner.id,
                         "partner_type": pending.partner_type,
                         "code": pending.code,
                     }
                 )
+        if created:
+            self._append_import_activity(
+                activity_log,
+                "info",
+                _("%d proveedores o clientes creados con el nombre del Plan_Contable.")
+                % len(created),
+            )
+        return created
+
+    def _load_projects(self, projects, activity_log=None):
+        """Crea las cuentas analíticas de los proyectos que aún no existen.
+
+        No modifica las que ya existen. Usa el plan de las cuentas analíticas con
+        código o, si no hay ninguna, el primero. Devuelve las cuentas creadas.
+        """
+        Analytic = self.env["account.analytic.account"]
+        if not projects:
+            return Analytic.browse()
+        existing = set(
+            Analytic.with_context(active_test=False)
+            .search([("code", "in", sorted(projects))])
+            .mapped("code")
+        )
+        missing = {
+            code: name for code, name in projects.items() if code not in existing
+        }
+        if not missing:
+            return Analytic.browse()
+        plan = (
+            Analytic.search([("code", "!=", False)], order="id", limit=1).plan_id
+            or self.env["account.analytic.plan"].search([], order="id", limit=1)
+        )
+        if not plan:
+            raise UserError(
+                _("Crea un plan analítico antes de importar los proyectos.")
+            )
+        created = Analytic.create(
+            [
+                {
+                    "code": code,
+                    "name": name or _("Proyecto %s") % code,
+                    "plan_id": plan.id,
+                    "company_id": self.env.company.id,
+                }
+                for code, name in sorted(missing.items())
+            ]
+        )
+        self._append_import_activity(
+            activity_log,
+            "info",
+            _("%d cuentas analíticas creadas desde la hoja Proyectos.") % len(created),
+        )
+        return created
+
+    def _load_personal_codes(self, rows, activity_log=None):
+        """Carga los códigos AICIA de empleado de la hoja Personal.
+
+        Usa el mismo emparejamiento que el asistente de la hoja Personal; no
+        cambia los códigos que ya existen. Devuelve sus estadísticas.
+        """
+        if rows is None:
+            return None
+        CodeWizard = self.env["aicia.partner.code.import.wizard"]
+        stats = CodeWizard._apply(CodeWizard._match_rows(rows), dry_run=False)
+        self._append_import_activity(
+            activity_log,
+            "info",
+            _(
+                "Hoja Personal: %(created)d códigos de empleado creados, "
+                "%(existing)d ya existían, %(conflicts)d en conflicto."
+            )
+            % stats,
+        )
+        return stats
+
+    # ── Cuadre por proyecto ──────────────────────────────────────────────────
+
+    @staticmethod
+    def _balance_kind(account_code):
+        """0 = resultados (grupos 6 y 7), 1 = balance (resto)."""
+        return 0 if str(account_code or "")[:1] in ("6", "7") else 1
+
+    def _check_project_balances(self, apuntes, lineas_by_apunte, projects=None):
+        """Compara el Debe − Haber de cada proyecto en el Excel y en Odoo.
+
+        Excel: las líneas de los asientos leídos, por ID_Proyecto. Odoo: las
+        líneas de los asientos importados con esos números y fechas (en borrador
+        o confirmados), por cuenta analítica. Ambos se separan en resultados
+        (grupos 6 y 7) y balance (resto). Devuelve ``{"projects": n,
+        "differences": [...]}`` con las diferencias de mayor a menor.
+        """
+        excel = defaultdict(lambda: [0, 0])
+        for id_apunte in apuntes:
+            for linea in lineas_by_apunte.get(id_apunte) or []:
+                code = self._project_code(linea.get("id_proyecto"))
+                if code is None or linea.get("error"):
+                    continue
+                sign = 1 if linea["tipo"] == "D" else -1
+                excel[code][self._balance_kind(linea["cuenta"])] += (
+                    sign * linea["cents"]
+                )
+        odoo, analytic_count = self._odoo_project_balances(apuntes)
+        differences = []
+        for code in sorted(set(excel) | set(odoo)):
+            excel_amounts = excel.get(code, [0, 0])
+            odoo_amounts = odoo.get(code, [0, 0])
+            if excel_amounts == odoo_amounts:
+                continue
+            if not analytic_count.get(code):
+                reason = _("Sin cuenta analítica con ese código")
+            elif analytic_count[code] > 1:
+                reason = _("Varias cuentas analíticas con ese código")
+            else:
+                reason = _("Líneas no importadas o con otro proyecto")
+            differences.append(
+                {
+                    "code": code,
+                    "name": (projects or {}).get(code) or "",
+                    "excel": [amount / 100 for amount in excel_amounts],
+                    "odoo": [amount / 100 for amount in odoo_amounts],
+                    "reason": reason,
+                }
+            )
+        differences.sort(
+            key=lambda diff: -sum(
+                abs(excel_amount - odoo_amount)
+                for excel_amount, odoo_amount in zip(diff["excel"], diff["odoo"])
+            )
+        )
+        return {"projects": len(set(excel) | set(odoo)), "differences": differences}
+
+    def _odoo_project_balances(self, apuntes):
+        """Debe − Haber en céntimos por código de proyecto de lo importado.
+
+        Devuelve ``({código: [resultados, balance]}, {código: nº de cuentas
+        analíticas con ese código})``.
+        """
+        balances = defaultdict(lambda: [0, 0])
+        numbers = sorted({str(cabecera["numero"]) for cabecera in apuntes.values()})
+        dates = [cabecera["fecha"] for cabecera in apuntes.values()]
+        lines = self.env["account.move.line"].search_read(
+            [
+                ("move_id.numero_asiento_aicia", "in", numbers),
+                ("date", ">=", min(dates)),
+                ("date", "<=", max(dates)),
+                ("analytic_distribution", "!=", False),
+            ],
+            ["balance", "account_id", "analytic_distribution"],
+        )
+        account_ids = {line["account_id"][0] for line in lines}
+        account_codes = {
+            account.id: account.code
+            for account in self.env["account.account"].browse(account_ids)
+        }
+        analytic_ids = {
+            int(key)
+            for line in lines
+            for keys in line["analytic_distribution"]
+            for key in keys.split(",")
+        }
+        analytic_codes = {
+            analytic.id: analytic.code
+            for analytic in self.env["account.analytic.account"].browse(analytic_ids)
+        }
+        for line in lines:
+            kind = self._balance_kind(account_codes[line["account_id"][0]])
+            for keys, percent in line["analytic_distribution"].items():
+                for key in keys.split(","):
+                    code = analytic_codes.get(int(key))
+                    if code:
+                        balances[code][kind] += int(
+                            round(line["balance"] * percent)
+                        )
+        analytic_count = defaultdict(int)
+        for analytic in self.env["account.analytic.account"].search(
+            [("code", "!=", False)]
+        ):
+            analytic_count[analytic.code] += 1
+        return balances, analytic_count
 
     @staticmethod
     def _is_payroll_header(cabecera):
@@ -1078,16 +1434,13 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
     @staticmethod
     def _select_worksheet(wb, header_name: str):
-        """Devuelve la hoja cuya primera fila contiene header_name.
-
-        Si ninguna hoja tiene esa cabecera, usa la primera hoja del libro.
-        """
+        """Devuelve la hoja cuya primera fila contiene header_name, o None."""
         for ws in wb.worksheets:
             first_row = next(ws.iter_rows(max_row=1, values_only=True), ())
             headers = {str(value or "").strip().lower() for value in first_row}
             if header_name.lower() in headers:
                 return ws
-        return wb.worksheets[0]
+        return None
 
     @staticmethod
     def _to_cents(value) -> int:
@@ -1099,32 +1452,21 @@ class AiciaAccountImporterWizard(models.TransientModel):
             return 0
         return int(round(float(value)))
 
-    @staticmethod
-    def _header_total_to_cents(value) -> int | None:
-        """Importe_Total de la cabecera (céntimos × 10.000) en céntimos, o None.
+    # ── Parseo de la hoja Apuntes ─────────────────────────────────────────────
 
-        Lanza ValueError/TypeError si el valor no es numérico.
-        """
-        if value is None or value == "":
-            return None
-        return int(round(float(value) / HEADER_TOTAL_SCALE))
-
-    # ── Parseo de Apuntes2025.xlsx ────────────────────────────────────────────
-
-    def _parse_apuntes(self, content: bytes) -> dict:
-        """Lee Apuntes2025.xlsx y devuelve {ID_Apunte: cabecera_dict}.
+    def _parse_apuntes(self, ws) -> dict:
+        """Lee la hoja Apuntes y devuelve {ID_Apunte: cabecera_dict}.
 
         Solo incluye apuntes Validado=True y Anulado=False (si skip_anulados).
+        Importe_Total queda en la escala del fichero; ver
+        ``_apply_header_total_scale``.
         """
-        wb = self._open_workbook(content, "Apuntes2025.xlsx")
-        ws = self._select_worksheet(wb, "ID_Apunte")
-
         apuntes = {}
         filas_con_id = 0
         c = self._column_indexes(
             ws,
             APUNTES_COLUMNS,
-            "Apuntes2025.xlsx",
+            SHEET_APUNTES,
             optional=("importe_total", "clase_apunte"),
         )
         for row in ws.iter_rows(min_row=2, values_only=True):
@@ -1153,9 +1495,12 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
             # Importe_Total de la cabecera. Solo sirve para avisar si no coincide
             # con la suma de las líneas; None si falta o no es válido.
+            importe_total = self._cell(row, c["importe_total"])
             try:
-                importe_total = self._header_total_to_cents(
-                    self._cell(row, c["importe_total"])
+                importe_total = (
+                    None
+                    if importe_total is None or importe_total == ""
+                    else self._to_cents(importe_total)
                 )
             except (ValueError, TypeError):
                 importe_total = None
@@ -1179,7 +1524,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
         if not apuntes:
             raise UserError(
                 _(
-                    "El archivo Apuntes2025.xlsx no contiene asientos válidos "
+                    "La hoja Apuntes no contiene asientos válidos "
                     "(Validado=True, Anulado=False). Hoja leída: '%(hoja)s', "
                     "filas con ID_Apunte: %(filas)s."
                 )
@@ -1187,20 +1532,17 @@ class AiciaAccountImporterWizard(models.TransientModel):
             )
         return apuntes
 
-    # ── Parseo de Lineas_Apunte2025.xlsx ─────────────────────────────────────
+    # ── Parseo de la hoja Lineas_Apunte ───────────────────────────────────────
 
-    def _parse_lineas(self, content: bytes) -> dict:
-        """Lee Lineas_Apunte2025.xlsx y devuelve {ID_Apunte: [linea_dict, ...]}.
+    def _parse_lineas(self, ws) -> dict:
+        """Lee la hoja Lineas_Apunte y devuelve {ID_Apunte: [linea_dict, ...]}.
 
         Cada línea lleva su importe en céntimos enteros ("cents") para sumar sin
         errores de coma flotante. Las líneas con importe o tipo inválidos llevan
         el motivo en "error" y hacen fallar el asiento al que pertenecen.
         """
-        wb = self._open_workbook(content, "Lineas_Apunte2025.xlsx")
-        ws = self._select_worksheet(wb, "ID_Apunte")
-
         lineas_by_apunte = defaultdict(list)
-        c = self._column_indexes(ws, LINEAS_COLUMNS, "Lineas_Apunte2025.xlsx")
+        c = self._column_indexes(ws, LINEAS_COLUMNS, SHEET_LINEAS)
         for row in ws.iter_rows(min_row=2, values_only=True):
             id_apunte = self._cell(row, c["id_apunte"])
             if id_apunte is None:
@@ -1280,10 +1622,13 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
         # Detectar el diario automáticamente según las cuentas de las líneas
         journal = self._get_journal_for_lines(lineas, is_nomina=is_nomina, runtime=runtime)
-        # Idempotencia: busca en el diario detectado usando una marca técnica.
+        # Idempotencia: busca en el diario detectado usando una marca técnica. El
+        # legado vuelve a numerar desde 1 cada año, así que cuenta el año.
         legacy_marker = self._legacy_import_marker(legacy_number)
+        year = cabecera["fecha"].year
+        existing_key = (journal.id, legacy_marker, year)
         runtime = runtime or {}
-        existing = runtime.get("existing_moves", {}).get((journal.id, legacy_marker))
+        existing = runtime.get("existing_moves", {}).get(existing_key)
         if existing and not isinstance(existing, dict):
             existing = {
                 "id": existing.id,
@@ -1295,14 +1640,14 @@ class AiciaAccountImporterWizard(models.TransientModel):
                     ("journal_id", "=", journal.id),
                     ("state", "in", ["draft", "posted"]),
                     ("narration", "ilike", legacy_marker),
+                    ("date", ">=", date(year, 1, 1)),
+                    ("date", "<=", date(year, 12, 31)),
                 ],
                 limit=1,
             )
             if existing_move:
                 existing = {"id": existing_move.id, "state": existing_move.state}
-                runtime.setdefault("existing_moves", {})[
-                    (journal.id, legacy_marker)
-                ] = existing
+                runtime.setdefault("existing_moves", {})[existing_key] = existing
         if existing:
             state_label = {"draft": "borrador", "posted": "confirmado"}.get(
                 existing["state"], existing["state"]
@@ -1401,7 +1746,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 "msg": _("Error al crear asiento Nº %s%s: %s")
                 % (legacy_number, nomina_tag, str(exc)),
             }
-        runtime.setdefault("existing_moves", {})[(journal.id, legacy_marker)] = move
+        runtime.setdefault("existing_moves", {})[existing_key] = move
 
         needs_review = bool(line_warnings)
         post_error = None
@@ -1966,22 +2311,15 @@ class AiciaAccountImporterWizard(models.TransientModel):
     ):
         """Socio por el nombre de la cuenta legada, si el nombre es único.
 
-        El nombre sale de la regla de recodificación de la cuenta legada (p. ej.
-        "COSELA, S.L."). Se busca por nombre exacto sin distinguir mayúsculas; si
-        hay varios socios con ese nombre no se asigna ninguno.
+        El nombre sale de ``_legacy_partner_name`` (p. ej. "COSELA, S.L."). Se
+        busca por nombre exacto sin distinguir mayúsculas; si hay varios socios
+        con ese nombre no se asigna ninguno.
         """
-        rule = self.env["aicia.account.pgc.recode.rule"].search(
-            [
-                ("company_id", "=", self.env.company.id),
-                ("old_code", "=", legacy_code),
-            ],
-            limit=1,
-        )
-        name = (rule.old_name or "").strip()
-        if not name:
-            return None
         if runtime is None:
             runtime = {}
+        name = self._legacy_partner_name(legacy_code, runtime)
+        if not name:
+            return None
         cache = runtime.setdefault("partner_by_legacy_name", {})
         key = (partner_type, name.lower())
         if key not in cache:
@@ -1994,9 +2332,29 @@ class AiciaAccountImporterWizard(models.TransientModel):
             cache[key] = partners if len(partners) == 1 else None
         return cache[key]
 
+    def _legacy_partner_name(self, legacy_code, runtime=None):
+        """Nombre del proveedor o cliente de una cuenta legada, o None.
+
+        Primero la hoja Plan_Contable del libro; si no está, el nombre legado de
+        la regla de recodificación.
+        """
+        name = ((runtime or {}).get("legacy_partner_names") or {}).get(legacy_code)
+        if name:
+            return name
+        rule = self.env["aicia.account.pgc.recode.rule"].search(
+            [
+                ("company_id", "=", self.env.company.id),
+                ("old_code", "=", legacy_code),
+            ],
+            limit=1,
+        )
+        return (rule.old_name or "").strip() or None
+
     # ── Preparación del contexto de importación ──────────────────────────────
 
-    def _prepare_import_runtime(self, apuntes, lineas_by_apunte, account_mapping):
+    def _prepare_import_runtime(
+        self, apuntes, lineas_by_apunte, account_mapping, partner_names=None
+    ):
         account_model = self.env["account.account"]
         accounts = account_model.search([("company_ids", "in", [self.env.company.id])])
         accounts_by_code = {account.code: account for account in accounts}
@@ -2057,6 +2415,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
             "fallback_journal": journals[:1],
             "analytic_by_code": analytic_by_code,
             "partner_by_aicia_code": partner_by_aicia_code,
+            "legacy_partner_names": partner_names or {},
             "no_partner_rules": no_partner_rules,
             "existing_moves": self._prepare_existing_move_index(apuntes, lineas_by_apunte),
         }
@@ -2132,7 +2491,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 ("state", "in", ["draft", "posted"]),
                 ("narration", "ilike", "[AICIA_IMPORT_ID:"),
             ],
-            ["journal_id", "state", "narration"],
+            ["journal_id", "state", "narration", "date"],
         )
         existing_moves = {}
         for move in moves:
@@ -2140,7 +2499,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
             journal_data = move.get("journal_id")
             journal_id = journal_data[0] if journal_data else False
             if marker and journal_id:
-                existing_moves[(journal_id, marker)] = move
+                existing_moves[(journal_id, marker, move["date"].year)] = move
         return existing_moves
 
     @staticmethod
@@ -2230,6 +2589,43 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
     # ── Generación del log HTML ───────────────────────────────────────────────
 
+    @staticmethod
+    def _project_balance_html(project_balance):
+        """Tabla del cuadre por proyecto (solo los que no cuadran)."""
+        differences = project_balance["differences"]
+        title = _(
+            "Cuadre por proyecto: %(diff)d de %(total)d proyectos no cuadran "
+            "(Debe − Haber; resultados = grupos 6 y 7, balance = resto)"
+        ) % {"diff": len(differences), "total": project_balance["projects"]}
+        html = f"<hr/><p><strong style='color:#1f4e79'>📊 {escape(title)}</strong></p>"
+        if not differences:
+            return html
+        cell = "style='border:1px solid #ccc; padding:2px 6px;'"
+        number = "style='border:1px solid #ccc; padding:2px 6px; text-align:right;'"
+        html += (
+            "<table style='border-collapse:collapse;'><tr>"
+            f"<th {cell}>Proyecto</th><th {cell}>Excel resultados</th>"
+            f"<th {cell}>Odoo resultados</th><th {cell}>Excel balance</th>"
+            f"<th {cell}>Odoo balance</th><th {cell}>Motivo probable</th></tr>"
+        )
+        for diff in differences[:PROJECT_BALANCE_SAMPLES]:
+            label = f"{diff['code']} {diff['name']}".strip()
+            html += (
+                f"<tr><td {cell}>{escape(label)}</td>"
+                f"<td {number}>{diff['excel'][0]:,.2f}</td>"
+                f"<td {number}>{diff['odoo'][0]:,.2f}</td>"
+                f"<td {number}>{diff['excel'][1]:,.2f}</td>"
+                f"<td {number}>{diff['odoo'][1]:,.2f}</td>"
+                f"<td {cell}>{escape(diff['reason'])}</td></tr>"
+            )
+        html += "</table>"
+        if len(differences) > PROJECT_BALANCE_SAMPLES:
+            html += "<p>" + escape(
+                _("… y %d proyectos más.")
+                % (len(differences) - PROJECT_BALANCE_SAMPLES)
+            ) + "</p>"
+        return html
+
     def _build_log_html(
         self,
         results: list,
@@ -2239,6 +2635,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
         totals: dict = None,
         mismatches: list = None,
         created_accounts: dict = None,
+        project_balance: dict = None,
     ) -> str:
         """Genera el HTML del resumen de la importación."""
         created = [r for r in results if r["status"] == "created"]
@@ -2299,6 +2696,9 @@ class AiciaAccountImporterWizard(models.TransientModel):
                     f"cabecera {m['header']:,.2f} € — líneas {m['lines']:,.2f} €</li>"
                 )
             html += "</ul>"
+
+        if project_balance:
+            html += self._project_balance_html(project_balance)
 
         # ── Subcuentas creadas en el análisis previo ──────────────────────────
         if created_accounts:
