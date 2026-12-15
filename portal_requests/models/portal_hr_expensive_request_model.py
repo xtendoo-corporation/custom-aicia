@@ -1,7 +1,7 @@
 import html
 
 from odoo import _, models, fields, api
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 
 class PortalHrExpensiveRequest(models.Model):
@@ -25,6 +25,7 @@ class PortalHrExpensiveRequest(models.Model):
         ('material_inventariable', 'Pago de material inventariable'),
         ('liquidacion_gastos', 'Liquidación de gastos'),
         ('gratificacion', 'Solicitud de gratificación'),
+        ('proforma', 'Pago de factura proforma'),
     ], string='Tipo', required=True)
     project = fields.Many2one('account.analytic.account', string='Project', required=True)
     work_group_id = fields.Many2one('portal.work.group', related='project.work_group_id', string='Grupo de Trabajo',
@@ -102,6 +103,16 @@ class PortalHrExpensiveRequest(models.Model):
     #     ('furniture', 'Mobiliario'),
     #     ('other', 'Otro'),], string='Tipo de Inmovilizado')
     bank_account = fields.Char(string='Cuenta Bancaria')
+    # Factura proforma: se registra como pedido de compra confirmado para que
+    # quede el compromiso con el proveedor hasta recibir la factura definitiva.
+    proforma_supplier_name = fields.Char(string='Proveedor de la proforma', copy=False, tracking=True)
+    proforma_supplier_vat = fields.Char(string='NIF del proveedor', copy=False, tracking=True)
+    proforma_concept = fields.Char(string='Concepto de la proforma', copy=False, tracking=True)
+    proforma_amount = fields.Monetary(
+        string='Base imponible de la proforma', currency_field='currency_id', copy=False, tracking=True,
+        help='Importe sin IVA: el pedido aplica los impuestos de compra del producto «Factura proforma».')
+    purchase_order_id = fields.Many2one(
+        'purchase.order', string='Pedido de compra', copy=False, readonly=True)
 
     @api.depends('project.company_id')
     def _compute_currency_id(self):
@@ -364,8 +375,9 @@ class PortalHrExpensiveRequest(models.Model):
         elif (self.status == 'approved_purchase_responsible'
               and self._can_approve_expense_step(
                   self._second_approver_group_xmlid())):
-            # El Director Gerente solo interviene cuando el importe supera los 10.000€.
-            if self.is_more:
+            # El Director Gerente interviene cuando el importe supera los
+            # 10.000€ y siempre en las proformas.
+            if self._requires_director():
                 self.status = 'approved_director'
                 user_to_notify = self.env['res.users'].search(
                     [('group_ids', 'in', self.env.ref('portal_requests.group_director_manager').id)])
@@ -412,6 +424,10 @@ class PortalHrExpensiveRequest(models.Model):
                 balance += account.balance
         return balance
 
+    def _requires_director(self):
+        self.ensure_one()
+        return self.is_more or self.type == 'proforma'
+
     def _complete_approval(self):
         """Cierre de la aprobación final. Las gratificaciones no generan factura:
         quedan aprobadas y pendientes de marcar como pagadas. Las liquidaciones
@@ -429,6 +445,13 @@ class PortalHrExpensiveRequest(models.Model):
             return self.show_notificacion(
                 "¡Solicitud aprobada!",
                 "La gratificación ha sido aprobada. Pendiente de marcar como pagada.",
+                "success",
+            )
+        if self.type == 'proforma':
+            order = self._create_proforma_purchase_order()
+            return self.show_notificacion(
+                "¡Solicitud aprobada!",
+                _("Se ha confirmado el pedido de compra %s.", order.name),
                 "success",
             )
         self._create_purchase_invoice()
@@ -509,6 +532,75 @@ class PortalHrExpensiveRequest(models.Model):
         if self.type == 'material_inventariable':
             for line in invoice.invoice_line_ids:
                 line.account_id = self.inmovilizado_account_id.id
+
+    def _proforma_supplier(self):
+        """Proveedor de la proforma: el contacto con ese NIF o, si no hay, el
+        único proveedor con ese nombre exacto. Si no existe, se crea."""
+        self.ensure_one()
+        Partner = self.env['res.partner'].sudo()
+        vat = (self.proforma_supplier_vat or '').replace(' ', '').replace('-', '').upper()
+        name = (self.proforma_supplier_name or '').strip()
+        if vat:
+            partner = Partner.search([('vat', '=ilike', vat), ('parent_id', '=', False)], limit=1)
+            if not partner and not vat.startswith('ES'):
+                partner = Partner.search([('vat', '=ilike', 'ES' + vat), ('parent_id', '=', False)], limit=1)
+            if partner:
+                return partner
+        partners = Partner.search([('name', '=ilike', name), ('supplier_rank', '>', 0)], limit=2)
+        if len(partners) == 1:
+            return partners
+        values = {'name': name, 'is_company': True, 'supplier_rank': 1}
+        if vat:
+            try:
+                with self.env.cr.savepoint():
+                    return Partner.create(dict(values, vat=vat))
+            except ValidationError:
+                # NIF con formato no válido: se crea sin él y se deja constancia.
+                self.message_post(body=_(
+                    'El NIF %(vat)s del proveedor %(name)s no es válido: se ha creado sin NIF.',
+                    vat=vat, name=name))
+        return Partner.create(values)
+
+    def _create_proforma_purchase_order(self):
+        """Pedido de compra confirmado con la base imponible de la proforma,
+        imputado al proyecto y con la proforma adjunta."""
+        self.ensure_one()
+        if self.purchase_order_id:
+            raise UserError(_('La solicitud ya tiene el pedido de compra %s.', self.purchase_order_id.name))
+        if not self.proforma_supplier_name or self.proforma_amount <= 0:
+            raise UserError(_('Indique el proveedor y la base imponible de la proforma antes de aprobarla.'))
+        product = self.env.ref('portal_requests.product_proforma').sudo()
+        company = self.project.company_id or self.env.company
+        PurchaseOrder = self.env['purchase.order'].sudo().with_company(company)
+        order = PurchaseOrder.create({
+            'partner_id': self._proforma_supplier().id,
+            'company_id': company.id,
+            'origin': self.computed_name,
+            'order_line': [fields.Command.create({
+                'product_id': product.id,
+                'name': self.proforma_concept or product.name,
+                'product_qty': 1.0,
+                'price_unit': self.proforma_amount,
+                'analytic_distribution': {str(self.project.id): 100.0},
+            })],
+        })
+        order.button_confirm()
+        attachments = self.env['ir.attachment'].sudo().search(
+            [('res_model', '=', self._name), ('res_id', '=', self.id)])
+        for attachment in attachments:
+            attachment.copy({'res_model': 'purchase.order', 'res_id': order.id})
+        self.purchase_order_id = order
+        self.message_post(body=_('Pedido de compra %s confirmado.', order.name))
+        return order
+
+    def action_view_purchase_order(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': 'purchase.order',
+            'res_id': self.purchase_order_id.id,
+            'view_mode': 'form',
+        }
 
     def _get_requester_employee(self):
         """Ficha de empleado del solicitante, a quien se reembolsa el gasto.

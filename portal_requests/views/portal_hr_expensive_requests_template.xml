@@ -25,6 +25,10 @@
                                 <div t-if="request.params.get('error') == 'gratification'" class="alert alert-danger" role="alert">
                                     En una solicitud de gratificación indique el beneficiario y el importe de la gratificación.
                                 </div>
+                                <div t-if="request.params.get('error') == 'proforma'" class="alert alert-danger" role="alert">
+                                    En un pago de factura proforma indique el proveedor, el concepto y la base
+                                    imponible, y adjunte la factura proforma.
+                                </div>
                                 <div t-if="request.params.get('error') == 'liquidation'" class="alert alert-danger" role="alert">
                                     En una liquidación de gastos indique el importe total adelantado y adjunte al
                                     menos un ticket o una factura.
@@ -52,6 +56,7 @@
                                                             <option value="material_inventariable">Pago de material inventariable</option>
                                                             <option value="liquidacion_gastos">Liquidación de gastos</option>
                                                             <option value="gratificacion">Solicitud de gratificación</option>
+                                                            <option value="proforma">Pago de factura proforma</option>
                                                         </select>
                                                     </div>
                                                 </div>
@@ -153,6 +158,56 @@
                                                                    name="hired_by_aicia" value="1"/>
                                                             <small class="form-text text-muted">Si está marcado, la solicitud la revisa Personal en lugar de Clientes y Becarios.</small>
                                                         </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <!--PROFORMA: proveedor, concepto y base imponible del pedido de compra-->
+                                            <div class="mb-0 py-2 col-12" id="proforma_div" style="display: none;">
+                                                <div class="row s_col_no_resize s_col_no_bgcolor mb-3">
+                                                    <label class="col-form-label col-sm-auto s_website_form_label"
+                                                           style="width: 200px" for="proforma_supplier_name">
+                                                        <span class="s_website_form_label_content">Proveedor</span>
+                                                        <span class="s_website_form_mark">*</span>
+                                                    </label>
+                                                    <div class="col-sm">
+                                                        <input type="text" class="form-control" id="proforma_supplier_name"
+                                                               name="proforma_supplier_name" maxlength="255"/>
+                                                    </div>
+                                                </div>
+                                                <div class="row s_col_no_resize s_col_no_bgcolor mb-3">
+                                                    <label class="col-form-label col-sm-auto s_website_form_label"
+                                                           style="width: 200px" for="proforma_supplier_vat">
+                                                        <span class="s_website_form_label_content">NIF del proveedor</span>
+                                                    </label>
+                                                    <div class="col-sm">
+                                                        <input type="text" class="form-control" id="proforma_supplier_vat"
+                                                               name="proforma_supplier_vat" maxlength="32"/>
+                                                    </div>
+                                                </div>
+                                                <div class="row s_col_no_resize s_col_no_bgcolor mb-3">
+                                                    <label class="col-form-label col-sm-auto s_website_form_label"
+                                                           style="width: 200px" for="proforma_concept">
+                                                        <span class="s_website_form_label_content">Concepto</span>
+                                                        <span class="s_website_form_mark">*</span>
+                                                    </label>
+                                                    <div class="col-sm">
+                                                        <input type="text" class="form-control" id="proforma_concept"
+                                                               name="proforma_concept" maxlength="255"/>
+                                                    </div>
+                                                </div>
+                                                <div class="row s_col_no_resize s_col_no_bgcolor">
+                                                    <label class="col-form-label col-sm-auto s_website_form_label"
+                                                           style="width: 200px" for="proforma_amount">
+                                                        <span class="s_website_form_label_content">Base imponible (sin IVA)</span>
+                                                        <span class="s_website_form_mark">*</span>
+                                                    </label>
+                                                    <div class="col-sm">
+                                                        <div class="input-group">
+                                                            <input type="number" step="0.01" min="0.01" class="form-control"
+                                                                   id="proforma_amount" name="proforma_amount"/>
+                                                            <span class="input-group-text">€</span>
+                                                        </div>
+                                                        <small class="form-text text-muted">La solicitud la aprueba siempre el Director Gerente y genera un pedido de compra confirmado.</small>
                                                     </div>
                                                 </div>
                                             </div>
@@ -320,7 +375,17 @@
                                         var is_liquidation = expensive_type === "liquidacion_gastos";
                                         document.getElementById("liquidation_div").style.display = is_liquidation ? "block" : "none";
                                         document.getElementById("expense_file_div").style.display = is_liquidation ? "none" : "block";
-                                        document.getElementById("is_more_div").style.display = is_liquidation ? "none" : "block";
+                                        var is_proforma = expensive_type === "proforma";
+                                        document.getElementById("is_more_div").style.display = (is_liquidation || is_proforma) ? "none" : "block";
+                                        document.getElementById("proforma_div").style.display = is_proforma ? "block" : "none";
+                                        ["proforma_supplier_name", "proforma_concept", "proforma_amount"].forEach(function (input_id) {
+                                            var input = document.getElementById(input_id);
+                                            if (is_proforma) {
+                                                input.setAttribute("required", "required");
+                                            } else {
+                                                input.removeAttribute("required");
+                                            }
+                                        });
                                         var liquidation_amount = document.getElementById("liquidation_amount");
                                         if (is_liquidation) {
                                             liquidation_amount.setAttribute("required", "required");
@@ -343,7 +408,7 @@
                                             expense_file_label.textContent = "Documentos";
                                         } else {
                                             expense_file.removeAttribute("multiple");
-                                            expense_file_label.textContent = "Factura";
+                                            expense_file_label.textContent = is_proforma ? "Factura proforma" : "Factura";
                                         }
                                     });
                                     </script>

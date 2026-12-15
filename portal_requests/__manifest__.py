@@ -1,7 +1,7 @@
 {
     "name": "Aicia portal requests",
     "summary": """Aicia portal requests""",
-    "version": "19.0.1.0.23",
+    "version": "19.0.1.0.24",
     "description": """Aicia portal requests""",
     "company": "Xtendoo",
     "website": "http://www.xtendoo.es",
@@ -23,6 +23,8 @@
         "knowledge",
         # Transferencias SEPA para reembolsar las liquidaciones de gastos
         "account_iso20022",
+        # Las proformas aprobadas se registran como pedidos de compra confirmados
+        "purchase",
     ],
     "license": "AGPL-3",
     "assets": {
@@ -38,6 +40,7 @@
         'security/ir.model.access.csv',
         'data/res_group_data.xml',
         'data/type_approval.xml',
+        'data/product_proforma.xml',
         'data/dashboard.xml',
         'views/portal_approval_request_template.xml',
         'views/portal_hr_employee_requests_template.xml',
@@ -61,6 +64,7 @@
         'views/interface/etiqueta_categoria_views.xml',
         'views/interface/portal_hr_expensive_request.xml',
         'views/interface/gratification_accounting.xml',
+        'views/interface/expense_proforma_followup_views.xml',
         'views/interface/account_move_employee_views.xml',
         'views/interface/ir_attachment_views.xml',
         'views/interface/res_users_views.xml',

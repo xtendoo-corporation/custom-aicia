@@ -145,6 +145,8 @@
                             </button>
                             <button name="action_view_expense" type="object" class="oe_stat_button"
                                     icon="fa-money" string="Gasto" invisible="not expense_id"/>
+                            <button name="action_view_purchase_order" type="object" class="oe_stat_button"
+                                    icon="fa-shopping-cart" string="Pedido de compra" invisible="not purchase_order_id"/>
                             <field name="expense_id" invisible="1"/>
                         </div>
                         <widget name="web_ribbon" title="Reembolsada" bg_color="text-bg-success"
@@ -185,6 +187,13 @@
                                 <field name="liquidation_pending_amount"
                                        decoration-danger="liquidation_pending_amount != 0"
                                        decoration-success="liquidation_pending_amount == 0 and liquidation_paid_amount != 0"/>
+                            </group>
+                            <group string="Factura proforma" name="proforma_group" invisible="type != 'proforma'">
+                                <field name="proforma_supplier_name" readonly="status == 'approve'"/>
+                                <field name="proforma_supplier_vat" readonly="status == 'approve'"/>
+                                <field name="proforma_concept" readonly="status == 'approve'"/>
+                                <field name="proforma_amount" readonly="status == 'approve'"/>
+                                <field name="purchase_order_id" invisible="not purchase_order_id"/>
                             </group>
                             <group string="Pago de gratificación" invisible="type != 'gratificacion'">
                                 <field name="gratification_beneficiary" readonly="1"/>

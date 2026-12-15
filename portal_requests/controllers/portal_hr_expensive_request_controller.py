@@ -81,6 +81,19 @@ class PortalHrExpensiveRequestController(Controller):
         hired_by_aicia = False
         gratification_amount = 0.0
         gratification_beneficiary = False
+        proforma_values = {}
+        if expensive_type == 'proforma':
+            proforma_values = {
+                'proforma_supplier_name': (post.get('proforma_supplier_name') or '').strip(),
+                'proforma_supplier_vat': (post.get('proforma_supplier_vat') or '').strip(),
+                'proforma_concept': (post.get('proforma_concept') or '').strip(),
+                'proforma_amount': self._parse_amount(post.get('proforma_amount')),
+            }
+            if (proforma_values['proforma_amount'] <= 0 or not proforma_values['proforma_supplier_name']
+                    or not proforma_values['proforma_concept'] or not self._uploaded_files('file')):
+                return request.redirect('/portal/hr_expensive_request?error=proforma')
+            # Siempre pasa por el Director Gerente; is_more solo informa del importe.
+            is_more = proforma_values['proforma_amount'] > self.DIRECTOR_THRESHOLD
         if expensive_type == 'gratificacion':
             hired_by_aicia = bool(post.get('hired_by_aicia'))
             gratification_beneficiary = (post.get('gratification_beneficiary') or '').strip()
@@ -122,6 +135,7 @@ class PortalHrExpensiveRequestController(Controller):
             'hired_by_aicia': hired_by_aicia,
             'gratification_amount': gratification_amount,
             'gratification_beneficiary': gratification_beneficiary,
+            **proforma_values,
         })
         if expensive_type == 'liquidacion_gastos':
             for ticket_file in ticket_files:

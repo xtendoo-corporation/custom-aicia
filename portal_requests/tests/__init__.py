@@ -44,3 +44,5 @@ from . import test_gratification_approval_credit
 from . import test_gratification_payment_bill
 from . import test_analytic_editability
 from . import test_project_movements
+from . import test_expense_proforma
+from . import test_expense_proforma_followup

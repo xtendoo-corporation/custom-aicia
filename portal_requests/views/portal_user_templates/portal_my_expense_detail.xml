@@ -165,6 +165,29 @@
                                                 <p><span t-field="expense.project_credit" t-options='{"widget": "float", "precision": 2}'/> €</p>
                                             </div>
                                         </div>
+                                        <div class="row mb-3" t-if="expense.type == 'proforma'">
+                                            <div class="col-md-6">
+                                                <strong>Proveedor:</strong>
+                                                <p>
+                                                    <span t-field="expense.proforma_supplier_name"/>
+                                                    <t t-if="expense.proforma_supplier_vat"> (<span t-field="expense.proforma_supplier_vat"/>)</t>
+                                                </p>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <strong>Concepto:</strong>
+                                                <p><span t-field="expense.proforma_concept"/></p>
+                                            </div>
+                                        </div>
+                                        <div class="row mb-3" t-if="expense.type == 'proforma'">
+                                            <div class="col-md-6">
+                                                <strong>Base imponible:</strong>
+                                                <p><span t-field="expense.proforma_amount"/></p>
+                                            </div>
+                                            <div class="col-md-6" t-if="expense.sudo().purchase_order_id">
+                                                <strong>Pedido de compra:</strong>
+                                                <p><span t-esc="expense.sudo().purchase_order_id.name"/></p>
+                                            </div>
+                                        </div>
                                         <div class="row mb-3" t-if="expense.type == 'liquidacion_gastos' and expense.liquidation_amount">
                                             <div class="col-md-6">
                                                 <strong>Importe total adelantado:</strong>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Producto de las líneas de los pedidos que se crean al aprobar una
+         solicitud de pago de factura proforma. Contabilidad puede cambiar su
+         cuenta de gasto y sus impuestos de compra. -->
+    <record id="product_proforma" model="product.product">
+        <field name="name">Factura proforma</field>
+        <field name="type">service</field>
+        <field name="sale_ok" eval="False"/>
+        <field name="purchase_ok" eval="True"/>
+        <field name="purchase_method">purchase</field>
+    </record>
+</odoo>
