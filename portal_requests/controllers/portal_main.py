@@ -1,5 +1,6 @@
 from odoo import http
 from odoo.addons.portal.controllers.portal import CustomerPortal
+from odoo.addons.portal.controllers.portal import pager as portal_pager
 from odoo.http import request, route
 import base64
 import csv
@@ -1909,6 +1910,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             'page_name': 'analytic_project',
             'success_message': success,
             'hide_financials': self._hide_project_financials(request.env.user),
+            'can_see_movements': bool(self._get_movements_project(project.id)),
         }
 
         return request.render("portal_requests.portal_my_project_detail", values)
@@ -1937,6 +1939,101 @@ class PortalRequestsCustomerPortal(CustomerPortal):
 
         # Redirigir de vuelta al detalle
         return request.redirect(f'/my/analytic_projects/{project_id}?success=message_posted')
+
+    def _get_movements_project(self, project_id):
+        """Proyecto cuyo histórico de movimientos ve el usuario actual, o un
+        recordset vacío. Mismo alcance que el histórico de pagos, y nunca para
+        quien no ve los datos económicos (Administrativo)."""
+        user = request.env.user
+        Analytic = request.env['account.analytic.account'].sudo()
+        if self._hide_project_financials(user):
+            return Analytic
+        return Analytic.search(
+            [('id', '=', project_id)] + Analytic._portal_payment_visible_domain(user),
+            limit=1,
+        )
+
+    def _movement_filters(self, year, search):
+        """Normaliza los filtros de la URL: año como entero y búsqueda sin espacios."""
+        try:
+            year = int(year) if year else None
+        except ValueError:
+            year = None
+        return year, (search or '').strip() or None
+
+    @http.route([
+        '/my/analytic_projects/<int:project_id>/movements',
+        '/my/analytic_projects/<int:project_id>/movements/page/<int:page>',
+    ], type='http', auth="user", website=True)
+    def portal_project_movements(self, project_id, page=1, year=None, search=None, **kw):
+        """Histórico de movimientos (apuntes analíticos) de un proyecto."""
+        project = self._get_movements_project(project_id)
+        if not project:
+            return request.redirect('/my')
+        year, search = self._movement_filters(year, search)
+        default_url = f'/my/analytic_projects/{project.id}/movements'
+        count = request.env['account.analytic.line'].sudo().search_count(
+            project._portal_movement_domain(year=year, search=search)
+        )
+        pager = portal_pager(
+            url=default_url,
+            url_args={'year': year or '', 'search': search or ''},
+            total=count,
+            page=page,
+            step=self._items_per_page,
+        )
+        values = project._portal_movement_values(
+            year=year, search=search, offset=pager['offset'], limit=self._items_per_page,
+        )
+        values.update({
+            'project': project,
+            'years': project._portal_movement_years(),
+            'year': year,
+            'search': search or '',
+            'pager': pager,
+            'default_url': default_url,
+            'currency': project.currency_id or request.env.company.currency_id,
+            'page_name': 'analytic_project_movements',
+        })
+        return request.render('portal_requests.portal_project_movements', values)
+
+    @http.route(['/my/analytic_projects/<int:project_id>/movements/export'], type='http', auth="user", website=True)
+    def portal_project_movements_export(self, project_id, year=None, search=None, **kw):
+        """Exporta a CSV (compatible con Excel) los movimientos filtrados."""
+        project = self._get_movements_project(project_id)
+        if not project:
+            return request.redirect('/my')
+        year, search = self._movement_filters(year, search)
+        values = project._portal_movement_values(year=year, search=search)
+
+        output = io.StringIO()
+        writer = csv.writer(output, delimiter=';')
+        writer.writerow(['Fecha', 'Asiento', 'Cuenta', 'Concepto', 'Empresa', 'Importe', 'Saldo'])
+        for movement in values['movements']:
+            line = movement['line']
+            writer.writerow([
+                line.date.strftime('%d/%m/%Y') if line.date else '',
+                line.move_line_id.move_id.name or '',
+                line.general_account_id.display_name or '',
+                line.name or '',
+                line.partner_id.name or '',
+                self._spanish_number(line.amount),
+                self._spanish_number(movement['balance']),
+            ])
+
+        filename = f'movimientos_proyecto_{project.id}'
+        if year:
+            filename += f'_{year}'
+        headers = [
+            ('Content-Type', 'text/csv; charset=utf-8'),
+            ('Content-Disposition', f'attachment; filename="{filename}.csv"'),
+        ]
+        return request.make_response(('﻿' + output.getvalue()).encode('utf-8'), headers=headers)
+
+    @staticmethod
+    def _spanish_number(amount):
+        """Importe con coma decimal y punto de millares, como lo lee Excel en español."""
+        return f'{amount or 0.0:,.2f}'.replace(',', 'X').replace('.', ',').replace('X', '.')
 
     @http.route(['/my/analytic_projects/<int:project_id>/invoices_list'], type='http', auth="user", website=True)
     def portal_project_invoices(self, project_id, search=None, search_in='all', groupby='none', filterby='all', **kw):

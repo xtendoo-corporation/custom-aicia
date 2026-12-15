@@ -70,6 +70,53 @@ class AccountAnalyticAccountInherit(models.Model):
             domain = ['|'] + domain + [('work_group_id', 'in', user.work_group_ids.ids)]
         return domain
 
+    def _portal_movement_domain(self, year=None, search=None):
+        """Apuntes analíticos del proyecto, opcionalmente de un año y que
+        contengan `search` en el concepto, la cuenta, la empresa o el asiento."""
+        self.ensure_one()
+        domain = [(self.plan_id._column_name(), '=', self.id)]
+        if year:
+            domain += [('date', '>=', f'{year}-01-01'), ('date', '<=', f'{year}-12-31')]
+        if search:
+            domain += [
+                '|', '|', '|', '|',
+                ('name', 'ilike', search),
+                ('general_account_id.code', 'ilike', search),
+                ('general_account_id.name', 'ilike', search),
+                ('partner_id.name', 'ilike', search),
+                ('move_line_id.move_id.name', 'ilike', search),
+            ]
+        return domain
+
+    def _portal_movement_years(self):
+        """Años con movimientos del proyecto, del más reciente al más antiguo."""
+        self.ensure_one()
+        groups = self.env['account.analytic.line'].sudo()._read_group(
+            self._portal_movement_domain(), groupby=['date:year'],
+        )
+        return sorted((date.year for (date,) in groups if date), reverse=True)
+
+    def _portal_movement_values(self, year=None, search=None, offset=0, limit=None):
+        """Movimientos del proyecto para el portal, del más reciente al más
+        antiguo, con el saldo acumulado tras cada movimiento.
+
+        El saldo acumulado se calcula sobre los movimientos filtrados: sin
+        filtros, el de la primera fila coincide con el saldo del proyecto.
+        """
+        self.ensure_one()
+        Line = self.env['account.analytic.line'].sudo()
+        domain = self._portal_movement_domain(year=year, search=search)
+        order = 'date desc, id desc'
+        [(total,)] = Line._read_group(domain, aggregates=['amount:sum'])
+        total = total or 0.0
+        newer_amount = sum(Line.search(domain, order=order, limit=offset).mapped('amount')) if offset else 0.0
+        balance = total - newer_amount
+        movements = []
+        for line in Line.search(domain, order=order, offset=offset, limit=limit):
+            movements.append({'line': line, 'balance': balance})
+            balance -= line.amount
+        return {'movements': movements, 'total': total}
+
     @api.depends('work_group_id', 'responsible_id')
     def _compute_user_can_edit(self):
         for record in self:
