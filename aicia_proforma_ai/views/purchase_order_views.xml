@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="purchase_order_form_proforma_ai" model="ir.ui.view">
+        <field name="name">purchase.order.form.proforma.ai</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_proforma_ai_analyze" type="object"
+                        string="Analizar proforma con IA"
+                        invisible="state not in ('purchase', 'done') or proforma_ai_state == 'pending'"/>
+            </xpath>
+            <xpath expr="//field[@name='partner_ref']" position="after">
+                <field name="proforma_ai_state" invisible="not proforma_ai_state"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

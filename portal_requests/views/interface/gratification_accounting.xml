@@ -1,0 +1,83 @@
+<?xml version='1.0' encoding='utf-8'?>
+<odoo>
+    <record id="gratification_payment_form" model="ir.ui.view">
+        <field name="name">portal.gratification.payment.form</field>
+        <field name="model">portal.gratification.payment</field>
+        <field name="arch" type="xml">
+            <form string="Pagar gratificación">
+                <group>
+                    <field name="request_id"/>
+                    <field name="company_id" invisible="True"/>
+                    <field name="currency_id" invisible="True"/>
+                    <field name="date"/>
+                    <field name="journal_id"/>
+                    <field name="beneficiary"/>
+                    <field name="amount"/>
+                    <field name="withholding"/>
+                    <field name="net"/>
+                </group>
+                <div class="alert alert-info">Se transferirá el neto al PDI y se reservará el IRPF. El disponible del proyecto se reduce por el bruto completo, sin aportación del 10 %.</div>
+                <footer>
+                    <button name="action_post" type="object" string="Registrar pago y reserva" class="btn-primary"/>
+                    <button string="Cancelar" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="gratification_request_accounting_form" model="ir.ui.view">
+        <field name="name">portal.gratification.request.accounting.form</field>
+        <field name="model">portal.hr.expensive.request</field>
+        <field name="inherit_id" ref="portal_requests.view_portal_hr_expensive_request_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_mark_paid']" position="replace">
+                <button name="action_pay_gratification" type="object" string="Pagar gratificación" class="btn-primary" groups="account.group_account_user" invisible="type != 'gratificacion' or status != 'approve' or gratification_pending_amount &lt;= 0"/>
+            </xpath>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_view_gratification_move" type="object"
+                        class="oe_stat_button" icon="fa-book"
+                        groups="account.group_account_user"
+                        invisible="not gratification_move_id">
+                    <div class="o_stat_info">
+                        <span class="o_stat_text">Asiento contable</span>
+                    </div>
+                </button>
+            </xpath>
+            <xpath expr="//sheet" position="inside">
+                <group string="Contabilidad de la gratificación" invisible="type != 'gratificacion'" groups="account.group_account_user">
+                    <field name="gratification_partner_id" readonly="gratification_move_id or is_paid"/>
+                    <field name="gratification_pending_amount"/>
+                    <field name="gratification_move_id" invisible="1"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="gratification_settings_form" model="ir.ui.view">
+        <field name="name">gratification.settings.form</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app string="Gratificaciones PDI" name="gratification_pdi">
+                    <block title="Retenciones">
+                        <setting string="Cuenta 475 de retenciones" help="Debe ser de pasivo corriente y permitir conciliación para seguir la liquidación del IRPF.">
+                            <field name="gratification_withholding_account_id"/>
+                        </setting>
+                    </block>
+                </app>
+            </xpath>
+        </field>
+    </record>
+    <record id="gratification_partner_accounts_form" model="ir.ui.view">
+        <field name="name">gratification.partner.accounts.form</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Subcuentas de gratificación PDI" groups="account.group_account_user">
+                    <field name="gratification_net_account_id"/>
+                    <field name="gratification_irpf_expense_account_id"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>
