@@ -4,8 +4,13 @@
     "name": "AICIA - Importador de Apuntes Contables",
     "author": "Xtendoo",
     "category": "Accounting",
-    "version": "19.0.3.0.0",
-    "depends": ["account", "aicia_account_menu", "aicia_account_pgc_recode"],
+    "version": "19.0.3.1.0",
+    "depends": [
+        "account",
+        "aicia_account_menu",
+        "aicia_account_pgc_recode",
+        "portal_requests",
+    ],
     "license": "AGPL-3",
     "application": True,
     "description": """

@@ -193,7 +193,10 @@
                                 Se leen las hojas <strong>Apuntes</strong> y <strong>Lineas_Apunte</strong>
                                 (obligatorias) y, si están: <strong>Personal</strong> (códigos AICIA de
                                 los empleados), <strong>Proyectos</strong> (crea las cuentas analíticas
-                                que falten) y <strong>Plan_Contable</strong> (nombre de los proveedores y
+                                que falten y actualiza sus fechas, presupuesto y desglose),
+                                <strong>Proyectos_Personal</strong> (el jefe del proyecto pasa a ser
+                                su responsable), <strong>Proyectos_Memorias</strong> (memoria del
+                                proyecto) y <strong>Plan_Contable</strong> (nombre de los proveedores y
                                 clientes que hay que crear). Al terminar, el log incluye el
                                 <strong>cuadre por proyecto</strong>: Debe − Haber de cada proyecto en
                                 el Excel y en Odoo.

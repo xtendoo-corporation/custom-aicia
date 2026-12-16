@@ -10,6 +10,7 @@ from io import BytesIO
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
+from odoo.tools import float_compare
 
 _logger = logging.getLogger(__name__)
 
@@ -25,7 +26,12 @@ except ImportError:
 #
 #  - Apuntes y Lineas_Apunte (obligatorias): los asientos, ver abajo.
 #  - Personal (opcional): ID_Personal, Nombre, NIF → códigos AICIA de empleado.
-#  - Proyectos (opcional): ID_Proyecto, Nombre → cuentas analíticas que falten.
+#  - Proyectos (opcional): crea las cuentas analíticas que falten y actualiza
+#    en todas las fechas de alta y baja, el presupuesto y su desglose y el tope
+#    de ingresos (de céntimos a euros). Ver PROYECTOS_COLUMNS.
+#  - Proyectos_Personal (opcional): el jefe del proyecto (Jefe_Proyecto = 1)
+#    pasa a ser el responsable de la cuenta analítica.
+#  - Proyectos_Memorias (opcional): Descripcion → memoria del proyecto.
 #  - Plan_Contable (opcional): ID_Plan, Nombre → nombre del proveedor o cliente
 #    de cada cuenta de 9 dígitos, para buscarlo o crearlo.
 #  Las hojas se buscan por su nombre; Apuntes y Lineas_Apunte también por su
@@ -163,7 +169,44 @@ SHEET_APUNTES = "Apuntes"
 SHEET_LINEAS = "Lineas_Apunte"
 SHEET_PERSONAL = "Personal"
 SHEET_PROYECTOS = "Proyectos"
+SHEET_PROYECTOS_PERSONAL = "Proyectos_Personal"
+SHEET_PROYECTOS_MEMORIAS = "Proyectos_Memorias"
 SHEET_PLAN = "Plan_Contable"
+# Proyecto general de AICIA: la hoja Proyectos lo repite una vez por
+# departamento, así que no se le copian los datos de ninguna de esas filas.
+GENERAL_PROJECT_CODE = "0"
+# Columnas de la hoja Proyectos. Solo ID_Proyecto es obligatoria; los datos de
+# las columnas que falten no se tocan.
+PROYECTOS_COLUMNS = {
+    "id": "ID_Proyecto",
+    "name": "Nombre",
+    "boss": "Jefe_Proyecto",
+    "sujeto_convenio": "Sujeto_Convenio",
+    "observaciones": "Observaciones",
+    "fecha_alta": "Fecha_Alta",
+    "fecha_baja": "Fecha_Baja",
+}
+# Importes de la hoja Proyectos (en céntimos) → campo de la cuenta analítica
+# (en euros)
+PROJECT_AMOUNT_COLUMNS = {
+    "presupuesto": "Presupuesto",
+    "tope_ingresos": "Tope_Ingresos",
+    "presupuesto_material_fungible": "Material_Fungible",
+    "presupuesto_material_inventariable": "Material_Inventariable",
+    "presupuesto_personal_sin_convenio": "Personal_SConvenio",
+    "presupuesto_otras_colaboraciones": "Otras_Colaboraciones",
+    "presupuesto_desplazamientos": "Desplazamientos",
+    "presupuesto_otros_gastos": "Otros_Gastos",
+    "presupuesto_retenciones": "Retenciones",
+}
+# Datos que manda el legado: se actualizan también en las cuentas que ya
+# existen. El nombre, el convenio y las observaciones solo se usan al crear.
+PROJECT_SYNC_FIELDS = (
+    "fecha_alta",
+    "fecha_baja",
+    "memoria",
+    *PROJECT_AMOUNT_COLUMNS,
+)
 # Proyectos con diferencias que se listan en el cuadre del log
 PROJECT_BALANCE_SAMPLES = 200
 # Cuentas legadas de ejemplo que se muestran por cada subcuenta pendiente
@@ -296,7 +339,8 @@ class AiciaAccountImporterWizard(models.TransientModel):
     file_datos = fields.Binary(
         string="Libro de datos (DatosAAAA.xlsx)",
         help="Exportación completa del legado con las hojas Apuntes, "
-        "Lineas_Apunte y, si están, Personal, Proyectos y Plan_Contable.",
+        "Lineas_Apunte y, si están, Personal, Proyectos, Proyectos_Personal, "
+        "Proyectos_Memorias y Plan_Contable.",
     )
     filename_datos = fields.Char()
 
@@ -513,7 +557,12 @@ class AiciaAccountImporterWizard(models.TransientModel):
         if self.unnamed_account_count:
             self.state = "review"
             return self._action_reopen()
-        self._load_projects(data["projects"], activity_log)
+        self._load_projects(
+            data["projects"],
+            data["project_bosses"],
+            data["project_memories"],
+            activity_log,
+        )
         self._load_personal_codes(data["personal"], activity_log)
         created_accounts = self._create_pending_accounts()
         self._resolve_pending_partners(activity_log)
@@ -638,8 +687,11 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 "errors": errors,
             },
         )
+        project_names = {
+            code: values["name"] for code, values in (data["projects"] or {}).items()
+        }
         project_balance = self._check_project_balances(
-            apuntes, lineas_by_apunte, data["projects"]
+            apuntes, lineas_by_apunte, project_names
         )
 
         self.write(
@@ -688,8 +740,10 @@ class AiciaAccountImporterWizard(models.TransientModel):
         """Lee el libro de datos.
 
         Devuelve un dict con ``apuntes``, ``lineas_by_apunte``, ``personal``
-        (filas de la hoja Personal o None), ``projects`` ({código: nombre} o None)
-        y ``partner_names`` ({cuenta de 9 dígitos: nombre} de proveedores y
+        (filas de la hoja Personal o None), ``projects`` ({código: datos} o
+        None, ver _parse_projects), ``project_bosses`` ({código: [ID_Personal]}
+        o None), ``project_memories`` ({código: memoria} o None) y
+        ``partner_names`` ({cuenta de 9 dígitos: nombre} de proveedores y
         clientes).
         """
         if not self.file_datos:
@@ -734,6 +788,8 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
         personal_sheet = self._optional_sheet(wb, SHEET_PERSONAL)
         project_sheet = self._optional_sheet(wb, SHEET_PROYECTOS)
+        boss_sheet = self._optional_sheet(wb, SHEET_PROYECTOS_PERSONAL)
+        memory_sheet = self._optional_sheet(wb, SHEET_PROYECTOS_MEMORIAS)
         plan_sheet = self._optional_sheet(wb, SHEET_PLAN)
         return {
             "apuntes": apuntes,
@@ -746,6 +802,12 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 else None
             ),
             "projects": self._parse_projects(project_sheet) if project_sheet else None,
+            "project_bosses": (
+                self._parse_project_bosses(boss_sheet) if boss_sheet else None
+            ),
+            "project_memories": (
+                self._parse_project_memories(memory_sheet) if memory_sheet else None
+            ),
             "partner_names": (
                 self._parse_partner_names(plan_sheet) if plan_sheet else {}
             ),
@@ -769,17 +831,93 @@ class AiciaAccountImporterWizard(models.TransientModel):
         return wb[sheet_name] if sheet_name in wb.sheetnames else None
 
     def _parse_projects(self, ws):
-        """Hoja Proyectos → {ID_Proyecto: Nombre}; se queda con la primera fila."""
-        c = self._column_indexes(
-            ws, {"id": "ID_Proyecto", "name": "Nombre"}, SHEET_PROYECTOS
-        )
+        """Hoja Proyectos → {ID_Proyecto: datos}; se queda con la primera fila.
+
+        Los datos llevan siempre ``name`` y, de las columnas que tenga la hoja,
+        ``boss`` (ID_Personal del Jefe_Proyecto), ``sujeto_convenio``,
+        ``observaciones``, las fechas y los importes en euros, con el nombre del
+        campo de la cuenta analítica.
+        """
+        columns = {**PROYECTOS_COLUMNS, **PROJECT_AMOUNT_COLUMNS}
+        optional = set(columns) - {"id"}
+        c = self._column_indexes(ws, columns, SHEET_PROYECTOS, optional=optional)
         projects = {}
         for row in ws.iter_rows(min_row=2, values_only=True):
             code = self._project_code(self._cell(row, c["id"]))
-            if code is not None:
-                name = str(self._cell(row, c["name"]) or "").strip()
-                projects.setdefault(code, name)
+            if code is None or code in projects:
+                continue
+            values = {"name": str(self._cell(row, c["name"]) or "").strip()}
+            if c["boss"] is not None:
+                values["boss"] = self._project_code(self._cell(row, c["boss"]))
+            if c["sujeto_convenio"] is not None:
+                values["sujeto_convenio"] = self._is_flag_set(
+                    self._cell(row, c["sujeto_convenio"])
+                )
+            if c["observaciones"] is not None:
+                values["observaciones"] = (
+                    str(self._cell(row, c["observaciones"]) or "").strip() or False
+                )
+            for key in ("fecha_alta", "fecha_baja"):
+                if c[key] is not None:
+                    values[key] = self._project_date(self._cell(row, c[key]))
+            for key in PROJECT_AMOUNT_COLUMNS:
+                if c[key] is not None:
+                    values[key] = self._cents_to_euros(self._cell(row, c[key]))
+            projects[code] = values
         return projects
+
+    def _parse_project_bosses(self, ws):
+        """Hoja Proyectos_Personal → {ID_Proyecto: [ID_Personal de sus jefes]}."""
+        c = self._column_indexes(
+            ws,
+            {"id": "ID_Proyecto", "person": "ID_Personal", "boss": "Jefe_Proyecto"},
+            SHEET_PROYECTOS_PERSONAL,
+        )
+        bosses = defaultdict(list)
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            code = self._project_code(self._cell(row, c["id"]))
+            person = self._project_code(self._cell(row, c["person"]))
+            is_boss = self._is_flag_set(self._cell(row, c["boss"]))
+            if code is not None and person is not None and is_boss:
+                if person not in bosses[code]:
+                    bosses[code].append(person)
+        return dict(bosses)
+
+    def _parse_project_memories(self, ws):
+        """Hoja Proyectos_Memorias → {ID_Proyecto: Descripcion}.
+
+        Si un proyecto tiene varias filas con texto, se unen por orden.
+        """
+        c = self._column_indexes(
+            ws, {"id": "ID_Proyecto", "text": "Descripcion"}, SHEET_PROYECTOS_MEMORIAS
+        )
+        memories = defaultdict(list)
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            code = self._project_code(self._cell(row, c["id"]))
+            text = str(self._cell(row, c["text"]) or "").strip()
+            if code is not None and text:
+                memories[code].append(text)
+        return {code: "\n\n".join(texts) for code, texts in memories.items()}
+
+    @staticmethod
+    def _project_date(value):
+        """Fecha AAAAMMDD del legado (entero o texto) → date; 0 o vacío → False."""
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        try:
+            return datetime.strptime(str(int(float(value))), "%Y%m%d").date()
+        except (TypeError, ValueError):
+            return False
+
+    @staticmethod
+    def _cents_to_euros(value):
+        """Importe del legado en céntimos → euros; vacío o no numérico → 0."""
+        try:
+            return float(value or 0) / 100
+        except (TypeError, ValueError):
+            return 0.0
 
     def _parse_partner_names(self, ws):
         """Hoja Plan_Contable → {cuenta de 9 dígitos: nombre} de terceros."""
@@ -1098,11 +1236,24 @@ class AiciaAccountImporterWizard(models.TransientModel):
             )
         return created
 
-    def _load_projects(self, projects, activity_log=None):
+    def _load_projects(self, projects, bosses=None, memories=None, activity_log=None):
+        """Crea las cuentas analíticas que faltan y actualiza sus datos.
+
+        ``projects`` es el resultado de _parse_projects. Las cuentas nuevas
+        llevan el nombre, el convenio y las observaciones del legado; en las que
+        ya existen no se tocan. Después, en todas salvo la del proyecto general,
+        se actualizan los datos de PROJECT_SYNC_FIELDS y el responsable (ver
+        _update_projects). Devuelve las cuentas creadas.
+        """
+        created = self._create_missing_projects(projects, activity_log)
+        self._update_projects(projects, bosses, memories, activity_log)
+        return created
+
+    def _create_missing_projects(self, projects, activity_log=None):
         """Crea las cuentas analíticas de los proyectos que aún no existen.
 
-        No modifica las que ya existen. Usa el plan de las cuentas analíticas con
-        código o, si no hay ninguna, el primero. Devuelve las cuentas creadas.
+        Usa el plan de las cuentas analíticas con código o, si no hay ninguna,
+        el primero. Devuelve las cuentas creadas.
         """
         Analytic = self.env["account.analytic.account"]
         if not projects:
@@ -1113,7 +1264,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
             .mapped("code")
         )
         missing = {
-            code: name for code, name in projects.items() if code not in existing
+            code: values for code, values in projects.items() if code not in existing
         }
         if not missing:
             return Analytic.browse()
@@ -1129,11 +1280,16 @@ class AiciaAccountImporterWizard(models.TransientModel):
             [
                 {
                     "code": code,
-                    "name": name or _("Proyecto %s") % code,
+                    "name": values.get("name") or _("Proyecto %s") % code,
                     "plan_id": plan.id,
                     "company_id": self.env.company.id,
+                    **{
+                        key: values[key]
+                        for key in ("sujeto_convenio", "observaciones")
+                        if key in values
+                    },
                 }
-                for code, name in sorted(missing.items())
+                for code, values in sorted(missing.items())
             ]
         )
         self._append_import_activity(
@@ -1142,6 +1298,110 @@ class AiciaAccountImporterWizard(models.TransientModel):
             _("%d cuentas analíticas creadas desde la hoja Proyectos.") % len(created),
         )
         return created
+
+    def _update_projects(self, projects, bosses=None, memories=None, activity_log=None):
+        """Actualiza los datos del legado en las cuentas analíticas.
+
+        Solo escribe lo que cambia y nunca toca la cuenta del proyecto general.
+        El responsable sale de Proyectos_Personal (ver _project_responsible);
+        si ningún jefe del proyecto tiene usuario, se deja el que haya.
+        Devuelve las cuentas modificadas.
+        """
+        Analytic = self.env["account.analytic.account"]
+        codes = sorted(set(projects or {}) - {GENERAL_PROJECT_CODE})
+        if not codes:
+            return Analytic.browse()
+        users = self._users_by_personal_code() if bosses is not None else {}
+        updated = Analytic.browse()
+        accounts = Analytic.with_context(active_test=False).search(
+            [("code", "in", codes)]
+        )
+        for account in accounts:
+            values = dict(projects[account.code])
+            if memories is not None:
+                values["memoria"] = memories.get(account.code) or False
+            if bosses is not None:
+                responsible = self._project_responsible(
+                    account, bosses.get(account.code, []), values.get("boss"), users
+                )
+                if responsible:
+                    values["responsible_id"] = responsible
+            changes = self._project_changes(account, values)
+            if changes:
+                account.write(changes)
+                updated |= account
+        self._append_import_activity(
+            activity_log,
+            "info",
+            _("%d cuentas analíticas actualizadas con los datos de la hoja Proyectos.")
+            % len(updated),
+        )
+        return updated
+
+    @staticmethod
+    def _project_changes(account, values):
+        """Valores de ``values`` que difieren de los de la cuenta analítica."""
+        changes = {}
+        for key in (*PROJECT_SYNC_FIELDS, "responsible_id"):
+            if key not in values:
+                continue
+            new = values[key]
+            field = account._fields[key]
+            if field.type == "many2one":
+                if account[key] != new:
+                    changes[key] = new.id
+            elif field.type == "float":
+                if float_compare(account[key], new, precision_digits=2):
+                    changes[key] = new
+            elif (account[key] or False) != (new or False):
+                changes[key] = new
+        return changes
+
+    def _users_by_personal_code(self):
+        """{ID_Personal: usuario} de los contactos con código AICIA de personal.
+
+        El usuario es el del empleado cuyo contacto de trabajo es ese contacto
+        o, si no, el propio usuario del contacto.
+        """
+        codes = self.env["aicia.partner.code"].search(
+            [("partner_type", "=", "employee")]
+        )
+        employee_users = {}
+        Employee = self.env.get("hr.employee")
+        if Employee is not None:
+            employees = Employee.search(
+                [
+                    ("work_contact_id", "in", codes.partner_id.ids),
+                    ("user_id", "!=", False),
+                ],
+                order="id",
+            )
+            for employee in employees:
+                employee_users.setdefault(employee.work_contact_id, employee.user_id)
+        users = {}
+        for partner_code in codes:
+            partner = partner_code.partner_id
+            user = employee_users.get(partner) or partner.user_ids[:1]
+            if user:
+                users[partner_code.code] = user
+        return users
+
+    @staticmethod
+    def _project_responsible(account, boss_codes, sheet_boss, users):
+        """Responsable del proyecto entre sus jefes de Proyectos_Personal.
+
+        Con varios jefes se queda el responsable actual si es uno de ellos; si
+        no, el Jefe_Proyecto de la hoja Proyectos si es uno de ellos; si no, el
+        primero. Devuelve None si ningún jefe tiene usuario.
+        """
+        candidates = [users[code] for code in boss_codes if code in users]
+        if not candidates:
+            return None
+        if account.responsible_id in candidates:
+            return account.responsible_id
+        if sheet_boss in boss_codes and sheet_boss in users:
+            return users[sheet_boss]
+        return candidates[0]
 
     def _load_personal_codes(self, rows, activity_log=None):
         """Carga los códigos AICIA de empleado de la hoja Personal.

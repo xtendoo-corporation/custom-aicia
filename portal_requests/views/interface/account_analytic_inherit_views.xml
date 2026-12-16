@@ -35,6 +35,28 @@
                 <field name="responsible_id" readonly="not user_can_edit"/>
                 <field name="member_ids" widget="many2many_tags" readonly="not user_can_edit"/>
             </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="Datos del proyecto" name="aicia_project_data">
+                    <group>
+                        <group string="Fechas">
+                            <field name="fecha_alta" readonly="not user_can_edit"/>
+                            <field name="fecha_baja" readonly="not user_can_edit"/>
+                            <field name="tope_ingresos" readonly="not user_can_edit"/>
+                        </group>
+                        <group string="Desglose del presupuesto">
+                            <field name="presupuesto_material_fungible" readonly="not user_can_edit"/>
+                            <field name="presupuesto_material_inventariable" readonly="not user_can_edit"/>
+                            <field name="presupuesto_personal_sin_convenio" readonly="not user_can_edit"/>
+                            <field name="presupuesto_otras_colaboraciones" readonly="not user_can_edit"/>
+                            <field name="presupuesto_desplazamientos" readonly="not user_can_edit"/>
+                            <field name="presupuesto_otros_gastos" readonly="not user_can_edit"/>
+                            <field name="presupuesto_retenciones" readonly="not user_can_edit"/>
+                        </group>
+                    </group>
+                    <separator string="Memoria"/>
+                    <field name="memoria" readonly="not user_can_edit"/>
+                </page>
+            </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <!-- Smart button de adjuntos con icono Odoo -->
                 <button name="action_open_attachments"

@@ -50,6 +50,20 @@ class AccountAnalyticAccountInherit(models.Model):
     user_can_edit = fields.Boolean(string='User Can Edit', compute='_compute_user_can_edit')
     presupuesto = fields.Float(string='Presupuesto AICIA', tracking=True)
 
+    # Datos del proyecto en el sistema legado AICIA (hoja Proyectos del libro
+    # de datos). Los importes del legado vienen en céntimos y aquí en euros.
+    fecha_alta = fields.Date(string='Fecha de alta', tracking=True)
+    fecha_baja = fields.Date(string='Fecha de baja', tracking=True)
+    tope_ingresos = fields.Float(string='Tope de ingresos', tracking=True)
+    presupuesto_material_fungible = fields.Float(string='Material fungible')
+    presupuesto_material_inventariable = fields.Float(string='Material inventariable')
+    presupuesto_personal_sin_convenio = fields.Float(string='Personal sin convenio')
+    presupuesto_otras_colaboraciones = fields.Float(string='Otras colaboraciones')
+    presupuesto_desplazamientos = fields.Float(string='Desplazamientos')
+    presupuesto_otros_gastos = fields.Float(string='Otros gastos')
+    presupuesto_retenciones = fields.Float(string='Retenciones')
+    memoria = fields.Text(string='Memoria')
+
     @api.model
     def _portal_payment_visible_domain(self, user):
         """Proyectos cuyo histórico de pagos y facturas ve `user` en el portal.

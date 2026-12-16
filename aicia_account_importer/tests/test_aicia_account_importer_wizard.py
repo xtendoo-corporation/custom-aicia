@@ -2312,7 +2312,7 @@ class TestAiciaAccountImporterWizard(TransactionCase):
             return_value=self.env["account.analytic.account"],
         ):
             with self.assertRaisesRegex(UserError, "plan analítico"):
-                wizard._load_projects({"9903": "Sin plan"})
+                wizard._load_projects({"9903": {"name": "Sin plan"}})
 
     # ── Tests: cuadre por proyecto ───────────────────────────────────────────
 
