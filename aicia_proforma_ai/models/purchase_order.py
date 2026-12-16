@@ -53,6 +53,7 @@ PROFORMA_SCHEMA = {
                     "tax_percent": {"type": "number", "description": "IVA % de la línea."},
                 },
                 "required": ["description", "quantity", "unit_price"],
+                "additionalProperties": False,
             },
         },
         "total_untaxed": {"type": "number", "description": "Base imponible total."},
@@ -60,6 +61,9 @@ PROFORMA_SCHEMA = {
         "notes": {"type": "string", "description": "Otras observaciones relevantes."},
     },
     "required": ["lines"],
+    # La API de Anthropic exige additionalProperties=false en todo objeto del
+    # esquema de una herramienta (si no, responde HTTP 400).
+    "additionalProperties": False,
 }
 
 

@@ -62,3 +62,16 @@ class TestProformaAi(ProformaCommon, TransactionCase):
         self.assertEqual(request.status, "approve")
         self.assertEqual(order.state, "purchase")
         self.assertEqual(order.proforma_ai_state, "failed")
+
+    def test_tool_schema_objects_are_closed(self):
+        """Anthropic rechaza (HTTP 400) un objeto sin additionalProperties=false."""
+        from odoo.addons.aicia_proforma_ai.models.purchase_order import PROFORMA_SCHEMA
+
+        def check(node):
+            if isinstance(node, dict):
+                if node.get("type") == "object":
+                    self.assertIs(node.get("additionalProperties"), False)
+                for value in node.values():
+                    check(value)
+
+        check(PROFORMA_SCHEMA)
