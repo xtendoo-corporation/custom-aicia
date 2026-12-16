@@ -561,6 +561,11 @@ class PortalHrExpensiveRequest(models.Model):
                     vat=vat, name=name))
         return Partner.create(values)
 
+    def _proforma_prepare_order(self, order):
+        """Gancho para completar el pedido (borrador, con la proforma adjunta)
+        antes de confirmarlo."""
+        self.ensure_one()
+
     def _create_proforma_purchase_order(self):
         """Pedido de compra confirmado con la base imponible de la proforma,
         imputado al proyecto y con la proforma adjunta."""
@@ -584,11 +589,13 @@ class PortalHrExpensiveRequest(models.Model):
                 'analytic_distribution': {str(self.project.id): 100.0},
             })],
         })
-        order.button_confirm()
         attachments = self.env['ir.attachment'].sudo().search(
             [('res_model', '=', self._name), ('res_id', '=', self.id)])
         for attachment in attachments:
             attachment.copy({'res_model': 'purchase.order', 'res_id': order.id})
+        # Gancho: el pedido sigue en borrador y ya tiene la proforma adjunta.
+        self._proforma_prepare_order(order)
+        order.button_confirm()
         self.purchase_order_id = order
         self.message_post(body=_('Pedido de compra %s confirmado.', order.name))
         return order

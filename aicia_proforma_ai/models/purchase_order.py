@@ -90,6 +90,12 @@ class PurchaseOrder(models.Model):
             order.proforma_ai_state = "pending"
             order.with_delay(description=_("Analizar proforma de %s", order.name))._proforma_ai_job()
 
+    def _proforma_ai_prepare(self):
+        """Análisis síncrono (pedido en borrador, antes de confirmar)."""
+        for order in self:
+            order.proforma_ai_state = "pending"
+            order._proforma_ai_job()
+
     def action_proforma_ai_analyze(self):
         """Botón: (re)lanza el análisis de la proforma adjunta."""
         self.ensure_one()
@@ -102,7 +108,8 @@ class PurchaseOrder(models.Model):
         self.ensure_one()
         try:
             data = self._proforma_ai_extract()
-            self._proforma_ai_apply(data)
+            with self.env.cr.savepoint():
+                self._proforma_ai_apply(data)
         except (AgentError, UserError) as exc:
             self._proforma_ai_fail(str(exc))
         except Exception as exc:  # noqa: BLE001 - registrado; no debe reintentarse a ciegas
@@ -223,39 +230,64 @@ class PurchaseOrder(models.Model):
         )
         return tax or product.supplier_taxes_id.filtered(lambda t: t.company_id == self.company_id)
 
-    def _proforma_ai_partner(self, vat):
-        """Contacto existente con el NIF leído de la proforma (único), si lo hay."""
-        vat = (vat or "").replace(" ", "").replace("-", "").upper()
-        if not vat:
-            return self.env["res.partner"]
+    @api.model
+    def _proforma_ai_clean_vat(self, vat):
+        return (vat or "").replace(" ", "").replace("-", "").replace(".", "").upper()
+
+    def _proforma_ai_partner(self, vat, name=None):
+        """Proveedor de la proforma: contacto con ese NIF (único) o, si no hay NIF,
+        proveedor único con ese nombre exacto. Si no existe, se crea. Vacío si la
+        IA no leyó ni NIF ni nombre."""
+        self.ensure_one()
         Partner = self.env["res.partner"].sudo()
-        candidates = [vat] if vat.startswith("ES") else [vat, "ES" + vat]
-        partners = Partner.search([("vat", "in", candidates), ("parent_id", "=", False)])
-        return partners if len(partners) == 1 else Partner
+        vat = self._proforma_ai_clean_vat(vat)
+        name = (name or "").strip()
+        if vat:
+            candidates = [vat] if vat.startswith("ES") else [vat, "ES" + vat]
+            partners = Partner.search([("vat", "in", candidates), ("parent_id", "=", False)])
+            if len(partners) == 1:
+                return partners
+        if name:
+            partners = Partner.search(
+                [("name", "=ilike", name), ("supplier_rank", ">", 0), ("parent_id", "=", False)], limit=2)
+            if len(partners) == 1:
+                return partners
+            values = {"name": name[:200], "is_company": True, "supplier_rank": 1,
+                      "company_id": False}
+            if vat:
+                try:
+                    with self.env.cr.savepoint():
+                        return Partner.create(dict(values, vat=vat))
+                except Exception:  # NIF con formato no válido: se crea sin él
+                    _logger.info("NIF %s no válido para el proveedor %s", vat, name)
+            return Partner.create(values)
+        return Partner
 
     def _proforma_ai_apply(self, data):
+        """Vuelca en el pedido lo leído del adjunto: proveedor, referencia, líneas y
+        precios. Si la base imponible difiere de la aprobada, el pedido muestra
+        igualmente lo leído y se deja una actividad de revisión."""
         self.ensure_one()
         order = self.sudo()
         notes = []
         lines = self._proforma_ai_clean_lines(data)
         if not lines:
             raise UserError(_("La IA no encontró líneas en la proforma."))
+        approved = sum(order.order_line.filtered(lambda l: not l.display_type).mapped("price_subtotal"))
 
         # 1. Cabecera
         values = {}
         number = str(data.get("proforma_number") or "").strip()
         if number:
             values["partner_ref"] = number[:64]
-        partner = order._proforma_ai_partner(data.get("supplier_vat"))
+        partner = order._proforma_ai_partner(data.get("supplier_vat"), data.get("supplier_name"))
         if partner and partner != order.partner_id and not order.invoice_ids:
-            notes.append(_("Proveedor cambiado de «%(old)s» a «%(new)s» (NIF %(vat)s de la proforma).",
-                           old=order.partner_id.display_name, new=partner.display_name,
-                           vat=data.get("supplier_vat")))
+            notes.append(_("Proveedor cambiado de «%(old)s» a «%(new)s» (según la proforma).",
+                           old=order.partner_id.display_name, new=partner.display_name))
             values["partner_id"] = partner.id
-        elif not partner and data.get("supplier_vat"):
-            notes.append(_("El NIF %(vat)s de la proforma no corresponde a ningún contacto único: "
-                           "se mantiene el proveedor «%(name)s».",
-                           vat=data["supplier_vat"], name=order.partner_id.display_name))
+        elif not partner:
+            notes.append(_("La proforma no indica proveedor: se mantiene «%s».",
+                           order.partner_id.display_name))
         currency = str(data.get("currency") or "").upper()
         if currency and currency != order.currency_id.name:
             notes.append(_("La proforma está en %(cur)s y el pedido en %(own)s: revise los importes.",
@@ -267,26 +299,18 @@ class PurchaseOrder(models.Model):
         if data.get("notes"):
             notes.append(str(data["notes"])[:1000])
 
-        # 2. Líneas: solo si la suma coincide con la base imponible aprobada. El
-        # pedido ya está aprobado por ese importe: la IA no puede cambiarlo.
+        # 2. Líneas: siempre las de la proforma (el pedido muestra solo lo analizado).
+        order.write(values)
+        order._proforma_ai_write_lines(lines)
+        notes.insert(0, _("Líneas del pedido completadas desde la proforma (%s).", len(lines)))
         extracted = sum(l["qty"] * l["price"] * (1 - l["discount"] / 100) for l in lines)
-        approved = sum(order.order_line.filtered(lambda l: not l.display_type).mapped("price_subtotal"))
-        precision = order.currency_id.rounding
-        matches = abs(extracted - approved) <= AMOUNT_TOLERANCE
         state = "done"
-        if matches and not float_is_zero(approved, precision_rounding=precision):
-            order._proforma_ai_write_lines(lines)
-            notes.insert(0, _("Líneas del pedido completadas desde la proforma (%s).",
-                              len(lines)))
-        else:
+        if abs(extracted - approved) > AMOUNT_TOLERANCE:
             state = "review"
-            detail = "; ".join(
-                f"{l['name']} · {l['qty']:g} × {l['price']:.2f}" for l in lines)
-            notes.insert(0, _(
+            notes.append(_(
                 "La base imponible de la proforma (%(extracted).2f) no coincide con la aprobada "
-                "(%(approved).2f): no se han modificado las líneas. Líneas leídas: %(detail)s",
-                extracted=extracted, approved=approved, detail=detail))
-        order.write(dict(values, proforma_ai_state=state))
+                "(%(approved).2f).", extracted=extracted, approved=approved))
+        order.write({"proforma_ai_state": state})
         order.message_post(
             body="<p><b>%s</b></p><ul>%s</ul>" % (
                 _("Proforma analizada con IA"),
@@ -301,13 +325,15 @@ class PurchaseOrder(models.Model):
             )
 
     def _proforma_ai_write_lines(self, lines):
-        """Primera línea del pedido ← primera línea leída; el resto, líneas nuevas
-        (en un pedido confirmado se pueden crear líneas pero no borrarlas)."""
+        """Sustituye las líneas por las leídas. En borrador se reemplazan todas; en un
+        pedido confirmado (no se pueden borrar líneas) se reescribe la primera y se
+        añaden las demás. Producto y analítica se heredan de la primera línea."""
         self.ensure_one()
         base = self.order_line.filtered(lambda l: not l.display_type)[:1]
         product = base.product_id
         distribution = base.analytic_distribution
-        commands = []
+        draft = self.state in ("draft", "sent")
+        commands = [fields.Command.clear()] if draft else []
         for index, line in enumerate(lines):
             vals = {
                 "name": line["name"],
@@ -316,11 +342,10 @@ class PurchaseOrder(models.Model):
                 "discount": line["discount"],
                 "tax_ids": [fields.Command.set(self._proforma_ai_tax(line["tax"], product).ids)],
             }
-            if index == 0:
+            if index == 0 and not draft:
                 base.write(vals)
             else:
                 commands.append(fields.Command.create(dict(
-                    vals, order_id=self.id, product_id=product.id,
-                    analytic_distribution=distribution)))
+                    vals, product_id=product.id, analytic_distribution=distribution)))
         if commands:
             self.write({"order_line": commands})

@@ -49,13 +49,39 @@ class TestProformaAi(ProformaCommon, TransactionCase):
         self.assertEqual(
             order.order_line[1].analytic_distribution, order.order_line[0].analytic_distribution)
 
-    def test_amount_mismatch_keeps_the_approved_lines(self):
+    def test_amount_mismatch_shows_the_analyzed_lines_and_flags_review(self):
         data = {"lines": [{"description": "Otra cosa", "quantity": 1, "unit_price": 9999.0}]}
         _request, order = self._approve(self._provider(tool_response(("registrar_datos_proforma", data))))
         self.assertEqual(order.proforma_ai_state, "review")
-        self.assertEqual(order.amount_untaxed, 1500.0)
+        self.assertEqual(order.amount_untaxed, 9999.0)
         self.assertEqual(len(order.order_line), 1)
+        self.assertEqual(order.order_line.name, "Otra cosa")
         self.assertTrue(order.activity_ids)
+
+    def test_supplier_is_taken_from_the_proforma(self):
+        data = {
+            "supplier_name": "Proveedor Leído SL",
+            "supplier_vat": "B12345674",
+            "lines": [{"description": "Servicio", "quantity": 1, "unit_price": 1500.0}],
+        }
+        request, order = self._approve(self._provider(tool_response(("registrar_datos_proforma", data))))
+        self.assertEqual(order.partner_id.name, "Proveedor Leído SL")
+        self.assertNotEqual(order.partner_id, request._proforma_supplier())
+
+    def test_analysis_runs_before_the_order_is_confirmed(self):
+        states = []
+        original = type(self.env["purchase.order"])._proforma_ai_apply
+
+        def spy(order, data):
+            states.append(order.state)
+            return original(order, data)
+
+        data = {"lines": [{"description": "Servicio", "quantity": 1, "unit_price": 1500.0}]}
+        with patch.object(type(self.env["purchase.order"]), "_proforma_ai_apply", spy):
+            _request, order = self._approve(
+                self._provider(tool_response(("registrar_datos_proforma", data))))
+        self.assertEqual(states, ["draft"])
+        self.assertEqual(order.state, "purchase")
 
     def test_ai_failure_does_not_break_the_approval(self):
         request, order = self._approve(self._provider(ProviderError("boom")))
