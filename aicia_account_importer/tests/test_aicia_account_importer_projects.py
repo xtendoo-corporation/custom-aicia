@@ -31,10 +31,12 @@ PERSONAL_HEADER = ["ID_Departamento", "ID_Proyecto", "ID_Personal", "Jefe_Proyec
 MEMORIAS_HEADER = ["ID_Departamento", "ID_Proyecto", "Descripcion"]
 
 
-def project_row(code, name, boss=0, budget=0, closed=0, convenio=0, notes=None):
+def project_row(
+    code, name, boss=0, budget=0, closed=0, convenio=0, notes=None, department=1
+):
     """Fila de la hoja Proyectos con un desglose que suma el presupuesto."""
     return [
-        1, code, name, boss, convenio, budget, 1800000, budget, 0, 0, 0, 0,
+        department, code, name, boss, convenio, budget, 1800000, budget, 0, 0, 0, 0,
         0, 0, 20190401, closed, notes,
     ]
 
@@ -244,6 +246,48 @@ class TestAiciaAccountImporterProjects(TransactionCase):
     def test_load_projects_without_projects_does_nothing(self):
         self.assertFalse(self.wizard._load_projects(None))
         self.assertFalse(self.wizard._update_projects({"0": {"name": "General"}}))
+
+    # ── Grupo de trabajo por departamento ────────────────────────────────────
+
+    def _work_group(self, code):
+        return self.env["portal.work.group"].create({"name": code, "code": code})
+
+    def test_parse_projects_reads_the_department(self):
+        projects = self._projects([project_row(9840, "X", department=7)])
+
+        self.assertEqual(projects["9840"]["department"], "7")
+
+    def test_work_group_is_the_one_of_the_project_department(self):
+        old_group = self._work_group("ET-9841")
+        group = self._work_group("ET-9842")
+        account = self._account("9840", work_group_id=old_group.id)
+
+        self.wizard._load_projects(
+            self._projects([project_row(9840, "X", department=9842)])
+        )
+
+        self.assertEqual(account.work_group_id, group)
+
+    def test_department_without_work_group_keeps_the_current_one(self):
+        group = self._work_group("ET-9843")
+        account = self._account("9841", work_group_id=group.id)
+        log = []
+
+        self.wizard._load_projects(
+            self._projects(
+                [
+                    project_row(9841, "X", department=98440),
+                    project_row(9842, "Y", department=9845),
+                ]
+            ),
+            activity_log=log,
+        )
+
+        self.assertEqual(account.work_group_id, group)
+        warnings = [entry["message"] for entry in log if entry["level"] == "warning"]
+        self.assertEqual(
+            warnings, ["Departamentos sin grupo de trabajo ET-<id>: 9845, 98440."]
+        )
 
     # ── Responsable desde Proyectos_Personal ─────────────────────────────────
 

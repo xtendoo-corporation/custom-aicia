@@ -193,7 +193,7 @@
                                 Se leen las hojas <strong>Apuntes</strong> y <strong>Lineas_Apunte</strong>
                                 (obligatorias) y, si están: <strong>Personal</strong> (códigos AICIA de
                                 los empleados), <strong>Proyectos</strong> (crea las cuentas analíticas
-                                que falten y actualiza sus fechas, presupuesto y desglose),
+                                que falten y actualiza su grupo de trabajo, fechas, presupuesto y desglose),
                                 <strong>Proyectos_Personal</strong> (el jefe del proyecto pasa a ser
                                 su responsable), <strong>Proyectos_Memorias</strong> (memoria del
                                 proyecto) y <strong>Plan_Contable</strong> (nombre de los proveedores y

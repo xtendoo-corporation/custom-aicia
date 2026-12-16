@@ -29,6 +29,7 @@ except ImportError:
 #  - Proyectos (opcional): crea las cuentas analíticas que falten y actualiza
 #    en todas las fechas de alta y baja, el presupuesto y su desglose y el tope
 #    de ingresos (de céntimos a euros). Ver PROYECTOS_COLUMNS.
+#    El grupo de trabajo es el del departamento (ET-<ID_Departamento>).
 #  - Proyectos_Personal (opcional): el jefe del proyecto (Jefe_Proyecto = 1)
 #    pasa a ser el responsable de la cuenta analítica.
 #  - Proyectos_Memorias (opcional): Descripcion → memoria del proyecto.
@@ -179,6 +180,7 @@ GENERAL_PROJECT_CODE = "0"
 # las columnas que falten no se tocan.
 PROYECTOS_COLUMNS = {
     "id": "ID_Proyecto",
+    "department": "ID_Departamento",
     "name": "Nombre",
     "boss": "Jefe_Proyecto",
     "sujeto_convenio": "Sujeto_Convenio",
@@ -186,6 +188,8 @@ PROYECTOS_COLUMNS = {
     "fecha_alta": "Fecha_Alta",
     "fecha_baja": "Fecha_Baja",
 }
+# Grupo de trabajo de cada departamento: el de código ET-<ID_Departamento>
+WORK_GROUP_CODE_PREFIX = "ET-"
 # Importes de la hoja Proyectos (en céntimos) → campo de la cuenta analítica
 # (en euros)
 PROJECT_AMOUNT_COLUMNS = {
@@ -834,7 +838,8 @@ class AiciaAccountImporterWizard(models.TransientModel):
         """Hoja Proyectos → {ID_Proyecto: datos}; se queda con la primera fila.
 
         Los datos llevan siempre ``name`` y, de las columnas que tenga la hoja,
-        ``boss`` (ID_Personal del Jefe_Proyecto), ``sujeto_convenio``,
+        ``department`` (ID_Departamento), ``boss`` (ID_Personal del
+        Jefe_Proyecto), ``sujeto_convenio``,
         ``observaciones``, las fechas y los importes en euros, con el nombre del
         campo de la cuenta analítica.
         """
@@ -847,6 +852,10 @@ class AiciaAccountImporterWizard(models.TransientModel):
             if code is None or code in projects:
                 continue
             values = {"name": str(self._cell(row, c["name"]) or "").strip()}
+            if c["department"] is not None:
+                values["department"] = self._project_code(
+                    self._cell(row, c["department"])
+                )
             if c["boss"] is not None:
                 values["boss"] = self._project_code(self._cell(row, c["boss"]))
             if c["sujeto_convenio"] is not None:
@@ -1303,21 +1312,38 @@ class AiciaAccountImporterWizard(models.TransientModel):
         """Actualiza los datos del legado en las cuentas analíticas.
 
         Solo escribe lo que cambia y nunca toca la cuenta del proyecto general.
-        El responsable sale de Proyectos_Personal (ver _project_responsible);
-        si ningún jefe del proyecto tiene usuario, se deja el que haya.
-        Devuelve las cuentas modificadas.
+        El grupo de trabajo es el del departamento del proyecto (código
+        ET-<ID_Departamento>); si el departamento no tiene grupo, se deja el
+        que haya y se avisa en el log. El responsable sale de
+        Proyectos_Personal (ver _project_responsible); si ningún jefe del
+        proyecto tiene usuario, se deja el que haya. Devuelve las cuentas
+        modificadas.
         """
         Analytic = self.env["account.analytic.account"]
         codes = sorted(set(projects or {}) - {GENERAL_PROJECT_CODE})
         if not codes:
             return Analytic.browse()
         users = self._users_by_personal_code() if bosses is not None else {}
+        groups = {
+            group.code: group
+            for group in self.env["portal.work.group"].search(
+                [("code", "=like", WORK_GROUP_CODE_PREFIX + "%")]
+            )
+        }
+        departments_without_group = set()
         updated = Analytic.browse()
         accounts = Analytic.with_context(active_test=False).search(
             [("code", "in", codes)]
         )
         for account in accounts:
             values = dict(projects[account.code])
+            department = values.get("department")
+            if department is not None:
+                group = groups.get(WORK_GROUP_CODE_PREFIX + department)
+                if group:
+                    values["work_group_id"] = group
+                else:
+                    departments_without_group.add(department)
             if memories is not None:
                 values["memoria"] = memories.get(account.code) or False
             if bosses is not None:
@@ -1336,13 +1362,25 @@ class AiciaAccountImporterWizard(models.TransientModel):
             _("%d cuentas analíticas actualizadas con los datos de la hoja Proyectos.")
             % len(updated),
         )
+        if departments_without_group:
+            self._append_import_activity(
+                activity_log,
+                "warning",
+                _("Departamentos sin grupo de trabajo %(prefix)s<id>: %(codes)s.")
+                % {
+                    "prefix": WORK_GROUP_CODE_PREFIX,
+                    "codes": ", ".join(
+                        sorted(departments_without_group, key=lambda c: (len(c), c))
+                    ),
+                },
+            )
         return updated
 
     @staticmethod
     def _project_changes(account, values):
         """Valores de ``values`` que difieren de los de la cuenta analítica."""
         changes = {}
-        for key in (*PROJECT_SYNC_FIELDS, "responsible_id"):
+        for key in (*PROJECT_SYNC_FIELDS, "work_group_id", "responsible_id"):
             if key not in values:
                 continue
             new = values[key]
