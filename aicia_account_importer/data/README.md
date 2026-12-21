@@ -153,3 +153,25 @@ importados.
 Antes de importar, carga los códigos AICIA (con su tipo) en los contactos.
 
 El log HTML al final resume: asientos creados ✅, omitidos ⚠️, avisos (borrador) y errores ❌, con los totales Debe/Haber.
+
+### Libros grandes: importación por lotes en segundo plano
+
+Un libro con más de **300 asientos** (`IMPORT_INLINE_MAX_MOVES`) no cabe en una
+petición web: Odoo corta el proceso al pasar `limit_time_cpu` (900 s en AICIA) y
+deshace todo. Por eso, al pulsar **Importar**:
+
+- El análisis, los proyectos, los códigos de personal, las subcuentas y los
+  socios se hacen en la misma petición, como siempre.
+- Los asientos los crea en segundo plano el cron **AICIA: importar apuntes
+  contables por lotes**, de **100 en 100** (`IMPORT_BATCH_SIZE`), confirmando
+  cada lote antes de seguir. El wizard muestra cuántos van; **Actualizar** lo
+  refresca y se puede cerrar la ventana.
+- Al terminar, quien lanzó la importación recibe un aviso con el resumen, y el
+  wizard (si sigue abierto) muestra el log completo como antes.
+- Si se corta por tiempo, la siguiente vuelta del cron sigue desde el último lote
+  confirmado. Si falla por otro motivo, el wizard queda en **Fallida** con el
+  error; lo importado se conserva y al volver a pulsar **Importar** los asientos
+  ya existentes se omiten.
+- Solo puede haber una importación en marcha a la vez.
+
+Con 300 asientos o menos se importa todo en la misma petición, como antes.

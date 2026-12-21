@@ -2415,3 +2415,195 @@ class TestAiciaAccountImporterWizard(TransactionCase):
         self.assertEqual(repeated.total_skipped, 1)
         moves = self.env["account.move"].search([("numero_asiento_aicia", "=", "100")])
         self.assertEqual(sorted(move.date.year for move in moves), [2025, 2026])
+
+    # ── Importación por lotes en segundo plano ────────────────────────────────
+
+    WIZARD_MODULE = (
+        "odoo.addons.aicia_account_importer.wizard.aicia_account_importer_wizard"
+    )
+
+    def _batch_book_rows(self):
+        """Tres asientos con líneas, uno sin líneas y uno de nómina."""
+        self._ensure_basic_accounts()
+        self._make_partner("Contacto 495", "495")
+        apuntes_rows = [
+            [1, 101, 20260115, None, "Primero", "DOC1", 1000, True, False, "R"],
+            [2, 102, 20260116, None, "Segundo", "DOC2", 2000, True, False, "R"],
+            [3, 103, 20260117, None, "Sin líneas", "DOC3", 0, True, False, "R"],
+            [4, 104, 20260118, None, "Cuarto", "DOC4", 4000, True, False, "R"],
+        ]
+        lineas_rows = [
+            [1, 1, "610000495", 0, 0, "Gasto 1", 1000, "D"],
+            [1, 2, "572000001", 0, 0, "Pago 1", 1000, "H"],
+            [2, 1, "610000495", 0, 0, "Gasto 2", 2000, "D"],
+            [2, 2, "572000001", 0, 0, "Pago 2", 2000, "H"],
+            [4, 1, "610000495", 0, 0, "Gasto 4", 3000, "D"],
+            [4, 2, "572000001", 0, 0, "Pago 4", 3000, "H"],
+        ]
+        return apuntes_rows, lineas_rows
+
+    def _run_cron_step(self):
+        """Una vuelta del cron; devuelve los argumentos de _commit_progress."""
+        Cron = self.env.registry["ir.cron"]
+        with patch.object(Cron, "_commit_progress", autospec=True) as progress:
+            self.env["aicia.account.importer.wizard"]._cron_import_batches()
+        progress.assert_called_once()
+        return progress.call_args
+
+    def test_large_book_is_imported_in_background_batches(self):
+        """Por encima del límite, Importar deja el trabajo al cron, que va por lotes."""
+        apuntes_rows, lineas_rows = self._batch_book_rows()
+        cron = self.env.ref(
+            "aicia_account_importer.ir_cron_aicia_account_importer_batches"
+        )
+        Trigger = self.env["ir.cron.trigger"]
+        triggers_before = Trigger.search_count([("cron_id", "=", cron.id)])
+        wizard = self._wizard_with_book(self._book_sheets(apuntes_rows, lineas_rows))
+        Wizard = self.env.registry["aicia.account.importer.wizard"]
+        with (
+            patch(f"{self.WIZARD_MODULE}.IMPORT_INLINE_MAX_MOVES", 2),
+            patch(f"{self.WIZARD_MODULE}.IMPORT_BATCH_SIZE", 3),
+            patch.object(Wizard, "_notify_import_user", autospec=True) as notify,
+        ):
+            action = wizard.action_import()
+            self.assertEqual(action["res_id"], wizard.id)
+            self.assertEqual(wizard.state, "importing")
+            self.assertEqual(wizard.import_moves_total, 4)
+            self.assertEqual(wizard.import_moves_done, 0)
+            self.assertTrue(wizard.import_payload)
+            self.assertFalse(self._find_move_by_legacy_number("101"))
+            self.assertEqual(
+                Trigger.search_count([("cron_id", "=", cron.id)]), triggers_before + 1
+            )
+            self.assertEqual(wizard._import_steps_left(), 3)
+
+            first = self._run_cron_step()
+            self.assertEqual(first.kwargs, {"processed": 1, "remaining": 2})
+            self.assertEqual(wizard.import_moves_done, 3)
+            self.assertTrue(self._find_move_by_legacy_number("102"))
+            self.assertFalse(self._find_move_by_legacy_number("104"))
+
+            second = self._run_cron_step()
+            self.assertEqual(second.kwargs, {"processed": 1, "remaining": 1})
+            self.assertEqual(wizard.import_moves_done, 4)
+            self.assertEqual(wizard.state, "importing")
+
+            last = self._run_cron_step()
+            self.assertEqual(last.kwargs, {"processed": 1, "remaining": 0})
+
+        self.assertEqual(wizard.state, "done")
+        self.assertEqual(wizard.total_created, 3)
+        self.assertEqual(wizard.total_errors, 1)
+        self.assertEqual(wizard.total_debe, 60.0)
+        self.assertEqual(wizard.total_haber, 60.0)
+        self.assertEqual(wizard.total_mismatches, 1)
+        self.assertFalse(wizard.import_payload)
+        self.assertFalse(wizard.import_progress)
+        self.assertFalse(wizard.batch_log_ids)
+        self.assertIn("Procesando asiento 4/4", wizard.import_log)
+        self.assertIn(
+            "Asiento ID=3 (Nº 103) no tiene líneas contables", wizard.import_log
+        )
+        self.assertIn("IDs encontrados en Lineas_Apunte: [1, 2, 4]", wizard.import_log)
+        self.assertIn("Importación finalizada: 3 creados", wizard.import_log)
+        self.assertEqual(
+            self._find_move_by_legacy_number("104").create_uid, wizard.create_uid
+        )
+        notify.assert_called_once()
+        self.assertEqual(notify.call_args.args[1], "Importación AICIA terminada")
+        self.assertEqual(notify.call_args.args[3], "warning")
+
+    def test_background_import_matches_inline_import(self):
+        """Por lotes o de una vez, el resultado y el log son los mismos."""
+        apuntes_rows, lineas_rows = self._batch_book_rows()
+        inline = self._import(apuntes_rows, lineas_rows)
+        self.env["account.move"].search(
+            [("numero_asiento_aicia", "in", ["101", "102", "104"])]
+        ).unlink()
+
+        batched = self._wizard_with_book(self._book_sheets(apuntes_rows, lineas_rows))
+        Wizard = self.env.registry["aicia.account.importer.wizard"]
+        with (
+            patch(f"{self.WIZARD_MODULE}.IMPORT_INLINE_MAX_MOVES", 0),
+            patch(f"{self.WIZARD_MODULE}.IMPORT_BATCH_SIZE", 1),
+            patch.object(Wizard, "_notify_import_user", autospec=True),
+        ):
+            batched.action_import()
+            for _step in range(batched._import_steps_left()):
+                self._run_cron_step()
+
+        fields_to_compare = [
+            "state", "total_created", "total_skipped", "total_errors",
+            "total_warnings", "total_mismatches", "total_project_differences",
+            "total_debe", "total_haber",
+        ]
+        self.assertEqual(
+            batched.read(fields_to_compare)[0] | {"id": 0},
+            inline.read(fields_to_compare)[0] | {"id": 0},
+        )
+        self.assertEqual(
+            batched.import_log.count("Procesando asiento"),
+            inline.import_log.count("Procesando asiento"),
+        )
+
+    def test_small_book_is_imported_in_the_same_request(self):
+        """Hasta el límite, Importar termina en la misma petición, sin cron."""
+        apuntes_rows, lineas_rows = self._batch_book_rows()
+        with patch(f"{self.WIZARD_MODULE}.IMPORT_BATCH_SIZE", 1):
+            wizard = self._import(apuntes_rows, lineas_rows)
+        self.assertEqual(wizard.state, "done")
+        self.assertEqual(wizard.total_created, 3)
+        self.assertFalse(wizard.batch_log_ids)
+
+    def test_cron_without_pending_imports_reports_nothing_left(self):
+        """Sin importaciones en marcha, el cron informa de que no queda nada."""
+        call = self._run_cron_step()
+        self.assertEqual(call.kwargs, {"remaining": 0})
+
+    def test_cron_failure_stops_the_import_and_notifies(self):
+        """Un error inesperado deja el wizard en Fallida, con el motivo y avisando."""
+        apuntes_rows, lineas_rows = self._batch_book_rows()
+        wizard = self._wizard_with_book(self._book_sheets(apuntes_rows, lineas_rows))
+        Wizard = self.env.registry["aicia.account.importer.wizard"]
+        with (
+            patch(f"{self.WIZARD_MODULE}.IMPORT_INLINE_MAX_MOVES", 0),
+            patch.object(
+                Wizard, "_import_batch", side_effect=ValueError("disco lleno")
+            ),
+            patch.object(Wizard, "_notify_import_user", autospec=True) as notify,
+            mute_logger(self.WIZARD_MODULE),
+        ):
+            wizard.action_import()
+            call = self._run_cron_step()
+
+        self.assertEqual(call.kwargs, {"processed": 1, "remaining": 0})
+        self.assertEqual(wizard.state, "failed")
+        self.assertIn("disco lleno", wizard.import_log)
+        self.assertIn("tras 0 de 4 asientos", wizard.import_log)
+        self.assertFalse(wizard.import_payload)
+        self.assertFalse(wizard.batch_log_ids)
+        self.assertEqual(notify.call_args.args[3], "danger")
+
+    def test_import_refused_while_another_import_is_running(self):
+        """No se lanza una importación mientras otra sigue en segundo plano."""
+        self._make_wizard().write(
+            {"state": "importing", "import_moves_total": 10, "import_moves_done": 4}
+        )
+        wizard = self._wizard_with_book(self._book_sheets(*self._batch_book_rows()))
+        with self.assertRaisesRegex(UserError, "4 de 10 asientos"):
+            wizard.action_import()
+
+    def test_refresh_reopens_the_wizard(self):
+        wizard = self._make_wizard()
+        self.assertEqual(wizard.action_refresh_import()["res_id"], wizard.id)
+
+    def test_batch_logs_are_not_vacuumed_while_importing(self):
+        """Los lotes se borran con su wizard, no por antigüedad."""
+        wizard = self._make_wizard()
+        batch = self.env["aicia.account.importer.batch.log"].create(
+            {"wizard_id": wizard.id}
+        )
+        self.assertFalse(batch._transient_clean_rows_older_than(0))
+        self.assertTrue(batch.exists())
+        wizard.unlink()
+        self.assertFalse(batch.exists())

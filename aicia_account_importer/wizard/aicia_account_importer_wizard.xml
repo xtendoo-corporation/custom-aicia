@@ -79,6 +79,17 @@
                     </group>
                 </group>
                 <field name="unnamed_account_count" invisible="1"/>
+                <div class="alert alert-info" role="status" invisible="state != 'importing'">
+                    Importando en segundo plano:
+                    <field name="import_moves_done" readonly="1" class="oe_inline"/> de
+                    <field name="import_moves_total" readonly="1" class="oe_inline"/>
+                    asientos procesados. Puedes cerrar esta ventana: recibirás un aviso
+                    al terminar. Pulsa <strong>Actualizar</strong> para ver cómo va.
+                </div>
+                <div class="alert alert-danger" role="alert" invisible="state != 'failed'">
+                    La importación se ha detenido. El motivo está en la pestaña
+                    <strong>Resumen</strong>.
+                </div>
                 <div class="alert alert-warning" role="alert"
                      invisible="state != 'review' or not unnamed_account_count">
                     Hay <field name="unnamed_account_count" readonly="1" class="oe_inline"/>
@@ -255,11 +266,17 @@
                             string="Importar"
                             type="object"
                             class="btn-primary"
-                            invisible="state == 'review' and unnamed_account_count"/>
+                            invisible="state == 'importing' or (state == 'review' and unnamed_account_count)"/>
+                    <button name="action_refresh_import"
+                            string="Actualizar"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state != 'importing'"/>
                     <button name="action_delete_imported_moves"
                             string="Borrar asientos importados"
                             type="object"
                             class="btn-danger"
+                            invisible="state == 'importing'"
                             confirm="¿Eliminar TODOS los asientos importados por el importador AICIA (los que tienen Nº de asiento AICIA), también los confirmados? No afecta a otros asientos ni facturas."/>
                     <button string="Cerrar"
                             special="cancel"/>

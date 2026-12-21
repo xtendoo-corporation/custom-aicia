@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Xtendoo - https://www.xtendoo.es/
+     License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl). -->
+<odoo noupdate="1">
+    <!-- Importa en segundo plano los libros grandes, un lote por vuelta. El wizard
+         lo dispara al pulsar Importar; la ejecución diaria solo recoge una
+         importación que se hubiera quedado sin terminar. -->
+    <record id="ir_cron_aicia_account_importer_batches" model="ir.cron">
+        <field name="name">AICIA: importar apuntes contables por lotes</field>
+        <field name="model_id" ref="model_aicia_account_importer_wizard"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_import_batches()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="active" eval="True"/>
+    </record>
+</odoo>

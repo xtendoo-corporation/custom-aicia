@@ -4,7 +4,7 @@
     "name": "AICIA - Importador de Apuntes Contables",
     "author": "Xtendoo",
     "category": "Accounting",
-    "version": "19.0.3.3.0",
+    "version": "19.0.3.4.0",
     "depends": [
         "account",
         "aicia_account_menu",
@@ -22,6 +22,7 @@
     "data": [
         "security/ir.model.access.csv",
         "data/aicia_account_importer_no_partner_account.xml",
+        "data/ir_cron.xml",
         "wizard/aicia_account_importer_wizard.xml",
         "wizard/aicia_partner_code_import_wizard.xml",
         "views/account_move_views.xml",

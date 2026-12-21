@@ -1,14 +1,18 @@
 # Copyright 2026 Xtendoo - https://www.xtendoo.es/
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
+import gzip
+import json
 import logging
-from base64 import b64decode
+from base64 import b64decode, b64encode
 from collections import defaultdict
 from datetime import date, datetime
 from html import escape
 from io import BytesIO
 
-from odoo import _, api, fields, models
+from markupsafe import Markup
+
+from odoo import Command, _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_compare
 
@@ -213,6 +217,12 @@ PROJECT_SYNC_FIELDS = (
 )
 # Proyectos con diferencias que se listan en el cuadre del log
 PROJECT_BALANCE_SAMPLES = 200
+# Importación por lotes. Un libro con más asientos que IMPORT_INLINE_MAX_MOVES
+# no cabe en una petición web (limit_time_cpu): se importa en segundo plano con
+# el cron ir_cron_aicia_account_importer_batches, que crea IMPORT_BATCH_SIZE
+# asientos en cada vuelta y confirma (commit) lo hecho antes de seguir.
+IMPORT_INLINE_MAX_MOVES = 300
+IMPORT_BATCH_SIZE = 100
 # Cuentas legadas de ejemplo que se muestran por cada subcuenta pendiente
 PENDING_LEGACY_SAMPLES = 5
 # Descripciones de línea distintas que se muestran por cada socio pendiente
@@ -401,10 +411,32 @@ class AiciaAccountImporterWizard(models.TransientModel):
 
     # ── Estado y log ─────────────────────────────────────────────────────────
     state = fields.Selection(
-        [("draft", "Borrador"), ("review", "Revisión"), ("done", "Completado")],
+        [
+            ("draft", "Borrador"),
+            ("review", "Revisión"),
+            ("importing", "Importando"),
+            ("failed", "Fallida"),
+            ("done", "Completado"),
+        ],
         default="draft",
     )
     import_log = fields.Html(string="Log de importación", readonly=True)
+
+    # ── Importación por lotes ────────────────────────────────────────────────
+    import_company_id = fields.Many2one("res.company", readonly=True)
+    import_payload = fields.Binary(
+        string="Asientos leídos del libro (JSON comprimido)",
+        attachment=True,
+        readonly=True,
+    )
+    import_progress = fields.Text(
+        string="Acumulado de la importación (JSON)", readonly=True
+    )
+    import_moves_total = fields.Integer(string="Asientos a procesar", readonly=True)
+    import_moves_done = fields.Integer(string="Asientos procesados", readonly=True)
+    batch_log_ids = fields.One2many(
+        "aicia.account.importer.batch.log", "wizard_id", readonly=True
+    )
     total_created = fields.Integer(string="Asientos creados", readonly=True)
     total_skipped = fields.Integer(string="Omitidos (ya existían)", readonly=True)
     total_errors = fields.Integer(string="Errores", readonly=True)
@@ -543,8 +575,27 @@ class AiciaAccountImporterWizard(models.TransientModel):
         no importa nada y vuelve al paso de revisión. Si no, crea las cuentas
         analíticas y los códigos de empleado que falten, las subcuentas
         pendientes y los proveedores o clientes nuevos, e importa.
+
+        Los asientos se crean por lotes (ver ``_import_next_step``). Hasta
+        IMPORT_INLINE_MAX_MOVES asientos, todos los lotes se hacen en esta misma
+        petición; con más, no cabrían en el límite de CPU de una petición web y
+        los hace en segundo plano el cron ir_cron_aicia_account_importer_batches.
         """
         self.ensure_one()
+        # sudo: los wizards de otros usuarios también cuentan
+        running = self.sudo().search([("state", "=", "importing")])
+        if running:
+            raise UserError(
+                _(
+                    "Ya hay una importación de apuntes AICIA en marcha en segundo "
+                    "plano (%(done)d de %(total)d asientos). Espera a que termine "
+                    "antes de lanzar otra."
+                )
+                % {
+                    "done": running[0].import_moves_done,
+                    "total": running[0].import_moves_total,
+                }
+            )
         if not self.file_datos:
             return self._action_apply_account_mappings_to_existing_move_lines()
 
@@ -579,25 +630,158 @@ class AiciaAccountImporterWizard(models.TransientModel):
             _("%d reglas de mapeo manual de cuentas cargadas.")
             % len(account_mapping.get("prefixes", account_mapping)),
         )
+        self._start_import(data, created_accounts, activity_log)
+        if len(apuntes) > IMPORT_INLINE_MAX_MOVES:
+            self.env.ref(
+                "aicia_account_importer.ir_cron_aicia_account_importer_batches"
+            )._trigger()
+            return self._action_reopen()
+        while self._import_next_step():
+            pass
+        return self._action_reopen()
+
+    def action_refresh_import(self):
+        """Vuelve a mostrar el wizard con el progreso de la importación."""
+        self.ensure_one()
+        return self._action_reopen()
+
+    # ── Importación por lotes ────────────────────────────────────────────────
+
+    def _start_import(self, data, created_accounts, activity_log):
+        """Guarda lo leído del libro y deja el wizard listo para importar por lotes."""
+        apuntes = data["apuntes"]
+        lineas_by_apunte = data["lineas_by_apunte"]
+        line_ids = sorted(lineas_by_apunte.keys(), key=str)
+        line_ids_sample = ", ".join(str(x) for x in line_ids[:20])
+        if len(line_ids) > 20:
+            line_ids_sample += f" … ({len(line_ids)} en total)"
+        payload = {
+            "apuntes": [
+                [id_apunte, dict(cabecera, fecha=cabecera["fecha"].isoformat())]
+                for id_apunte, cabecera in apuntes.items()
+            ],
+            "lineas": [
+                [id_apunte, lineas] for id_apunte, lineas in lineas_by_apunte.items()
+            ],
+            "line_ids_sample": line_ids_sample,
+            "partner_names": data["partner_names"],
+            "project_names": {
+                code: values["name"]
+                for code, values in (data["projects"] or {}).items()
+            },
+        }
+        progress = {
+            "created": 0,
+            "skipped": 0,
+            "warnings": 0,
+            "errors": 0,
+            "debe_cents": 0,
+            "haber_cents": 0,
+            "no_partner_lines": 0,
+            "mismatches": [],
+            "missing_accounts": [],
+            "missing_partners": [],
+            "created_accounts": created_accounts,
+        }
+        self.batch_log_ids.unlink()
+        self.write(
+            {
+                "state": "importing",
+                "import_company_id": self.env.company.id,
+                "import_payload": b64encode(
+                    gzip.compress(json.dumps(payload).encode())
+                ),
+                "import_progress": json.dumps(progress),
+                "import_moves_total": len(apuntes),
+                "import_moves_done": 0,
+                "import_log": False,
+                "batch_log_ids": [
+                    Command.create({"activity": json.dumps(activity_log)})
+                ],
+            }
+        )
+
+    def _load_import_payload(self):
+        payload = json.loads(
+            gzip.decompress(
+                b64decode(self.with_context(bin_size=False).import_payload)
+            )
+        )
+        for _id_apunte, cabecera in payload["apuntes"]:
+            cabecera["fecha"] = date.fromisoformat(cabecera["fecha"])
+        return payload
+
+    def _import_steps_left(self):
+        """Pasos que le quedan: los lotes por hacer y el cierre."""
+        self.ensure_one()
+        moves_left = max(self.import_moves_total - self.import_moves_done, 0)
+        return -(-moves_left // IMPORT_BATCH_SIZE) + 1
+
+    def _import_next_step(self):
+        """Importa el siguiente lote o, si ya no quedan asientos, cierra la importación.
+
+        Devuelve True mientras quede trabajo por hacer.
+        """
+        self.ensure_one()
+        if self.import_moves_done < self.import_moves_total:
+            self._import_batch(IMPORT_BATCH_SIZE)
+            return True
+        self._finish_import()
+        return False
+
+    @staticmethod
+    def _count_import_result(progress, result):
+        """Suma el resultado de un asiento al acumulado y devuelve su nivel de log."""
+        status = result["status"]
+        if status in ("created", "warning"):
+            progress["debe_cents"] += result.get("debe_cents", 0)
+            progress["haber_cents"] += result.get("haber_cents", 0)
+        if result.get("header_mismatch"):
+            progress["mismatches"].append(result["header_mismatch"])
+        counter, level = {
+            "created": ("created", "success"),
+            "skipped": ("skipped", "warning"),
+            "warning": ("warnings", "warning"),
+        }.get(status, ("errors", "error"))
+        progress[counter] += 1
+        return level
+
+    def _import_batch(self, batch_size):
+        """Crea los asientos del siguiente lote y guarda su resultado."""
+        payload = self._load_import_payload()
+        start = self.import_moves_done
+        chunk = payload["apuntes"][start : start + batch_size]
+        apuntes = dict(chunk)
+        all_lineas = dict(payload["lineas"])
+        lineas_by_apunte = {
+            id_apunte: all_lineas[id_apunte]
+            for id_apunte in apuntes
+            if id_apunte in all_lineas
+        }
+        progress = json.loads(self.import_progress)
+        missing_accounts = set(progress["missing_accounts"])
+        missing_partners = {
+            tuple(key): legacy for key, legacy in progress["missing_partners"]
+        }
+        account_mapping = self._get_account_mapping_rules()
         runtime = self._prepare_import_runtime(
-            apuntes, lineas_by_apunte, account_mapping, data["partner_names"]
+            apuntes, lineas_by_apunte, account_mapping, payload["partner_names"]
         )
         results = []
-        created = skipped = errors = warnings = 0
-        total_debe_cents = total_haber_cents = 0
-        mismatches = []
-        missing_accounts = set()
-        missing_partners = {}
-        total_apuntes = len(apuntes)
+        activity_log = []
+        total_apuntes = self.import_moves_total
 
-        for index, (id_apunte, cabecera) in enumerate(apuntes.items(), start=1):
+        for index, (id_apunte, cabecera) in enumerate(chunk, start=start + 1):
             numero_key = cabecera["numero"]
             # Join por ID_Apunte (col 0 de ambos ficheros)
             lineas = lineas_by_apunte.get(id_apunte) or []
             self._append_import_activity(
                 activity_log,
                 "info",
-                _("Procesando asiento %(index)d/%(total)d — ID=%(id)s, Nº=%(num)s, líneas=%(lines)d.")
+                _(
+                    "Procesando asiento %(index)d/%(total)d — ID=%(id)s, "
+                    "Nº=%(num)s, líneas=%(lines)d."
+                )
                 % {
                     "index": index,
                     "total": total_apuntes,
@@ -607,59 +791,78 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 },
             )
             if not lineas:
-                ids_lineas = sorted(lineas_by_apunte.keys(), key=str)
-                ids_str = ", ".join(str(x) for x in ids_lineas[:20])
-                if len(ids_lineas) > 20:
-                    ids_str += f" … ({len(ids_lineas)} en total)"
                 result = {
                     "status": "error",
                     "ref": str(numero_key),
                     "msg": _(
                         "Asiento ID=%s (Nº %s) no tiene líneas contables. "
                         "IDs encontrados en Lineas_Apunte: [%s]"
-                    ) % (id_apunte, numero_key, ids_str or "ninguno"),
+                    )
+                    % (id_apunte, numero_key, payload["line_ids_sample"] or "ninguno"),
                 }
-                results.append(result)
-                self._append_import_activity(activity_log, "error", result["msg"])
-                errors += 1
-                continue
-
-            result = self._process_asiento(
-                cabecera,
-                lineas,
-                missing_accounts,
-                missing_partners,
-                account_mapping,
-                runtime=runtime,
-            )
-            results.append(result)
-            if result["status"] in ("created", "warning"):
-                total_debe_cents += result.get("debe_cents", 0)
-                total_haber_cents += result.get("haber_cents", 0)
-            if result.get("header_mismatch"):
-                mismatches.append(result["header_mismatch"])
-            if result["status"] == "created":
-                created += 1
-                activity_status = "success"
-            elif result["status"] == "skipped":
-                skipped += 1
-                activity_status = "warning"
-            elif result["status"] == "warning":
-                warnings += 1
-                activity_status = "warning"
             else:
-                errors += 1
-                activity_status = "error"
-            self._append_import_activity(activity_log, activity_status, result["msg"])
+                result = self._process_asiento(
+                    cabecera,
+                    lineas,
+                    missing_accounts,
+                    missing_partners,
+                    account_mapping,
+                    runtime=runtime,
+                )
+            results.append(result)
+            level = self._count_import_result(progress, result)
+            self._append_import_activity(activity_log, level, result["msg"])
 
         self._log_partner_summary(runtime)
+        progress["no_partner_lines"] += runtime.get("no_partner_lines", 0)
+        progress["missing_accounts"] = sorted(missing_accounts)
+        progress["missing_partners"] = [
+            [list(key), legacy] for key, legacy in missing_partners.items()
+        ]
+        self.write(
+            {
+                "import_moves_done": start + len(chunk),
+                "import_progress": json.dumps(progress),
+                "batch_log_ids": [
+                    Command.create(
+                        {
+                            "results": json.dumps(results),
+                            "activity": json.dumps(activity_log),
+                        }
+                    )
+                ],
+            }
+        )
+        _logger.info(
+            "AICIA importer · lote: %d/%d asientos procesados (wizard %s)",
+            start + len(chunk),
+            total_apuntes,
+            self.id,
+        )
 
-        no_partner_lines = runtime.get("no_partner_lines", 0)
-        if no_partner_lines:
+    def _finish_import(self):
+        """Cierra la importación: cuadre por proyecto, totales y log HTML."""
+        payload = self._load_import_payload()
+        progress = json.loads(self.import_progress)
+        results = []
+        activity_log = []
+        for batch in self.batch_log_ids.sorted("id"):
+            results += json.loads(batch.results)
+            activity_log += json.loads(batch.activity)
+        created_accounts = progress["created_accounts"]
+        created = progress["created"]
+        skipped = progress["skipped"]
+        warnings = progress["warnings"]
+        errors = progress["errors"]
+        total_debe = progress["debe_cents"] / 100
+        total_haber = progress["haber_cents"] / 100
+
+        if progress["no_partner_lines"]:
             self._append_import_activity(
                 activity_log,
                 "info",
-                _("%d líneas de cuentas sin socio importadas sin contacto.") % no_partner_lines,
+                _("%d líneas de cuentas sin socio importadas sin contacto.")
+                % progress["no_partner_lines"],
             )
         if created_accounts:
             self._append_import_activity(
@@ -675,7 +878,7 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 "Totales importados (suma de líneas): Debe %(debe).2f € — "
                 "Haber %(haber).2f €."
             )
-            % {"debe": total_debe_cents / 100, "haber": total_haber_cents / 100},
+            % {"debe": total_debe, "haber": total_haber},
         )
         self._append_import_activity(
             activity_log,
@@ -691,13 +894,22 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 "errors": errors,
             },
         )
-        project_names = {
-            code: values["name"] for code, values in (data["projects"] or {}).items()
-        }
         project_balance = self._check_project_balances(
-            apuntes, lineas_by_apunte, project_names
+            dict(payload["apuntes"]),
+            dict(payload["lineas"]),
+            payload["project_names"],
         )
-
+        import_log = self._build_log_html(
+            results,
+            set(progress["missing_accounts"]),
+            {tuple(key): legacy for key, legacy in progress["missing_partners"]},
+            activity_log,
+            totals={"debe": total_debe, "haber": total_haber},
+            mismatches=progress["mismatches"],
+            created_accounts=created_accounts,
+            project_balance=project_balance,
+        )
+        self.batch_log_ids.unlink()
         self.write(
             {
                 "state": "done",
@@ -705,27 +917,115 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 "total_skipped": skipped,
                 "total_errors": errors,
                 "total_warnings": warnings,
-                "total_mismatches": len(mismatches),
+                "total_mismatches": len(progress["mismatches"]),
                 "total_project_differences": len(project_balance["differences"]),
                 "total_accounts_created": len(created_accounts),
-                "total_debe": total_debe_cents / 100,
-                "total_haber": total_haber_cents / 100,
-                "import_log": self._build_log_html(
-                    results,
-                    missing_accounts,
-                    missing_partners,
-                    activity_log,
-                    totals={
-                        "debe": total_debe_cents / 100,
-                        "haber": total_haber_cents / 100,
+                "total_debe": total_debe,
+                "total_haber": total_haber,
+                "import_log": import_log,
+                "import_payload": False,
+                "import_progress": False,
+            }
+        )
+
+    def _fail_import(self, error):
+        """Deja constancia de un fallo inesperado del cron y libera la importación."""
+        self.batch_log_ids.unlink()
+        self.write(
+            {
+                "state": "failed",
+                "import_payload": False,
+                "import_progress": False,
+                "import_log": Markup(
+                    "<p style='color:red'>{}</p><p>{}</p>"
+                ).format(
+                    _(
+                        "La importación se detuvo tras %(done)d de %(total)d "
+                        "asientos: %(error)s"
+                    )
+                    % {
+                        "done": self.import_moves_done,
+                        "total": self.import_moves_total,
+                        "error": error,
                     },
-                    mismatches=mismatches,
-                    created_accounts=created_accounts,
-                    project_balance=project_balance,
+                    _(
+                        "Los asientos ya creados se conservan. Corrige la causa y "
+                        "pulsa Importar de nuevo: los que ya existen se omiten."
+                    ),
                 ),
             }
         )
-        return self._action_reopen()
+
+    def _notify_import_user(self, title, message, notification_type):
+        self.create_uid._bus_send(
+            "simple_notification",
+            {
+                "title": title,
+                "message": message,
+                "type": notification_type,
+                "sticky": True,
+            },
+        )
+
+    @api.model
+    def _cron_import_batches(self):
+        """Avanza un paso de la importación en segundo plano más antigua.
+
+        Cada llamada hace un lote (o el cierre) y confirma lo hecho con
+        ``ir.cron._commit_progress``: el cron repite la llamada mientras queden
+        pasos y, si una ejecución se corta por tiempo, la siguiente sigue desde el
+        último lote confirmado.
+        """
+        Cron = self.env["ir.cron"]
+        wizards = self.search([("state", "=", "importing")], order="id")
+        if not wizards:
+            Cron._commit_progress(remaining=0)
+            return
+        steps_left = sum(wizard._import_steps_left() for wizard in wizards)
+        wizard = wizards[0]
+        runner = wizard.with_user(wizard.create_uid).with_company(
+            wizard.import_company_id
+        )
+        try:
+            # Si el paso falla se deshace solo ese lote: lo anterior ya está confirmado
+            with self.env.cr.savepoint():
+                finished = not runner._import_next_step()
+        except Exception as exc:
+            self.env.invalidate_all()
+            _logger.exception(
+                "AICIA importer · la importación del wizard %s ha fallado", wizard.id
+            )
+            wizard._fail_import(exc)
+            wizard._notify_import_user(
+                _("Importación AICIA detenida"),
+                _("Error tras %(done)d de %(total)d asientos: %(error)s")
+                % {
+                    "done": wizard.import_moves_done,
+                    "total": wizard.import_moves_total,
+                    "error": exc,
+                },
+                "danger",
+            )
+            steps_left = sum(
+                other._import_steps_left() for other in wizards - wizard
+            ) + 1
+        else:
+            if finished:
+                wizard._notify_import_user(
+                    _("Importación AICIA terminada"),
+                    _(
+                        "%(created)d creados, %(skipped)d omitidos, %(warnings)d "
+                        "avisos y %(errors)d errores."
+                    )
+                    % {
+                        "created": wizard.total_created,
+                        "skipped": wizard.total_skipped,
+                        "warnings": wizard.total_warnings,
+                        "errors": wizard.total_errors,
+                    },
+                    "success" if not wizard.total_errors else "warning",
+                )
+        Cron._commit_progress(processed=1, remaining=max(steps_left - 1, 0))
 
     # ── Análisis previo ──────────────────────────────────────────────────────
 
