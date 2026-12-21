@@ -1,0 +1,3 @@
+# Bytecode de Python generado en ejecución
+__pycache__/
+*.py[cod]
