@@ -1,0 +1,75 @@
+<odoo>
+    <record id="payment_cash_distribution_form" model="ir.ui.view">
+        <field name="name">account.payment.cash.distribution.form</field>
+        <field name="model">account.payment</field>
+        <field name="inherit_id" ref="portal_requests.view_account_payment_form_inherit_analytic_distribution"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[field[@name='main_invoice_analytic_distribution']]" position="replace"/>
+        </field>
+    </record>
+    <record id="payment_cash_distribution_list" model="ir.ui.view">
+        <field name="name">account.payment.cash.distribution.list</field>
+        <field name="model">account.payment</field>
+        <field name="inherit_id" ref="portal_requests.view_account_payment_tree_inherit_analytic_distribution"/>
+        <field name="arch" type="xml">
+            <field name="main_invoice_analytic_distribution" position="replace">
+                <field name="cash_analytic_distribution" widget="analytic_distribution" optional="show"/>
+            </field>
+        </field>
+    </record>
+    <template id="project_list_cash" inherit_id="portal_requests.portal_my_projects">
+        <xpath expr="//div[hasclass('portal-project-list-container')]" position="inside">
+            <div class="alert alert-info" t-if="not hide_financials and not request.env.company.project_cash_receiver_id">
+                Seleccione el proyecto receptor AICIA para calcular el saldo disponible.
+            </div>
+        </xpath>
+        <xpath expr="//th[@t-if='not hide_financials']" position="replace">
+            <th t-if="not hide_financials">Saldo disponible</th>
+            <th t-if="not hide_financials">Pendiente de cobro</th>
+            <th t-if="not hide_financials">Pendiente de pago</th>
+        </xpath>
+        <xpath expr="//span[@t-esc='project.balance']/.." position="replace">
+            <td t-if="not hide_financials"><span t-esc="project.cash_available" t-options="{'widget': 'monetary', 'display_currency': project.currency_id or request.env.company.currency_id}"/></td>
+            <td t-if="not hide_financials"><span t-esc="project.cash_receivable" t-options="{'widget': 'monetary', 'display_currency': project.currency_id or request.env.company.currency_id}"/></td>
+            <td t-if="not hide_financials"><span t-esc="project.cash_payable" t-options="{'widget': 'monetary', 'display_currency': project.currency_id or request.env.company.currency_id}"/></td>
+        </xpath>
+        <xpath expr="//td[@t-att-colspan]" position="attributes"><attribute name="t-att-colspan">3 if hide_financials else 6</attribute></xpath>
+    </template>
+    <template id="project_detail_cash" inherit_id="portal_requests.portal_my_project_detail">
+        <xpath expr="//span[@t-esc='project.balance']/../.." position="replace">
+            <div class="mb-3" t-if="not hide_financials"><strong>Saldo disponible:</strong><p><span t-esc="project.cash_available" t-options="{'widget': 'monetary', 'display_currency': project.currency_id or request.env.company.currency_id}"/></p></div>
+            <div class="mb-3" t-if="not hide_financials"><strong>Pendiente de cobro (neto AICIA):</strong><p><span t-esc="project.cash_receivable" t-options="{'widget': 'monetary', 'display_currency': project.currency_id or request.env.company.currency_id}"/></p></div>
+            <div class="mb-3" t-if="not hide_financials"><strong>Pendiente de pago (sin IVA):</strong><p><span t-esc="project.cash_payable" t-options="{'widget': 'monetary', 'display_currency': project.currency_id or request.env.company.currency_id}"/></p></div>
+        </xpath>
+    </template>
+    <template id="expense_detail_cash" inherit_id="portal_requests.portal_my_expense_detail">
+        <xpath expr="//div[hasclass('portal-detail-main-card')]/div[hasclass('card-body')]" position="inside">
+            <div class="row" t-if="expense.show_project_credit">
+            <div class="col-md-6"><strong>Saldo disponible del proyecto:</strong><p><span t-field="expense.project_credit"/></p></div>
+            <div class="col-md-6" t-if="expense.show_project_credit"><strong>Pendiente de cobro (neto AICIA):</strong><p><span t-field="expense.project_receivable"/></p></div>
+            <div class="col-md-6" t-if="expense.show_project_credit"><strong>Pendiente de pago (sin IVA):</strong><p><span t-field="expense.project_payable"/></p></div>
+            </div>
+        </xpath>
+    </template>
+    <record id="expense_cash_form" model="ir.ui.view">
+        <field name="name">portal.expense.cash.form</field>
+        <field name="model">portal.hr.expensive.request</field>
+        <field name="inherit_id" ref="portal_requests.view_portal_hr_expensive_request_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='project_credit']" position="after"><field name="project_receivable" invisible="not show_project_credit"/><field name="project_payable" invisible="not show_project_credit"/></xpath>
+        </field>
+    </record>
+    <record id="work_group_cash_form" model="ir.ui.view">
+        <field name="name">portal.work.group.cash.form</field>
+        <field name="model">portal.work.group</field>
+        <field name="inherit_id" ref="portal_requests.view_work_group_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Disponibilidad de los proyectos" groups="account.group_account_user">
+                    <field name="cash_currency_id" invisible="True"/>
+                    <field name="cash_available"/><field name="cash_receivable"/><field name="cash_payable"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>
