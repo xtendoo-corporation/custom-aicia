@@ -80,7 +80,12 @@ El módulo no necesita `aicia_account_cash_distribution`. Si está instalado,
 sus asientos de redistribución sin banco no se suman como dinero adicional.
 Este módulo no corrige ni reconfigura el motor contable anterior.
 
-`aicia_project_cash_portal` integra los indicadores en el portal y aprobaciones.
+`aicia_project_cash_portal` muestra en el portal y en las aprobaciones el saldo
+analítico (`balance`), el mismo que suman los movimientos del proyecto, y no el
+disponible. El disponible solo entiende facturas y pagos nativos de Odoo: con los
+asientos importados de AiciaWIN da importes incorrectos. Por eso el portal tampoco
+muestra los pendientes. Revisar esta decisión cuando AICIA facture en Odoo, porque
+el saldo analítico suma el ingreso al facturar y no al cobrar.
 No reserva gastos aprobados ni bloquea aprobaciones por saldo insuficiente.
 
 ## Pruebas

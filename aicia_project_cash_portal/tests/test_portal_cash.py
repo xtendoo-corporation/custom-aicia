@@ -6,8 +6,8 @@ from lxml import etree
 from odoo import Command, fields
 from odoo.tests import TransactionCase, tagged
 
-from odoo.addons.aicia_project_cash_portal.controllers.portal_cash import (
-    ProjectCashPortal,
+from odoo.addons.portal_requests.controllers.portal_main import (
+    PortalRequestsCustomerPortal,
 )
 
 
@@ -54,27 +54,62 @@ class TestPortalCash(TransactionCase):
         )
         cls.opening.action_post()
 
-    def test_group_sum_and_request_use_available(self):
-        expense = self.env["portal.hr.expensive.request"].create(
-            {
-                "user_id": self.env.user.id,
-                "type": "gratificacion",
-                "project": self.project.id,
-                "work_group_id": self.group.id,
-            }
+    def _account(self, account_type, code):
+        return self.env["account.account"].create(
+            {"name": code, "code": code, "account_type": account_type}
         )
-        self.assertEqual(self.project.cash_available, 500)
-        self.assertEqual(self.group.cash_available, 500)
-        self.assertEqual(expense.project_credit, 500)
-        self.assertEqual(expense.group_credit, 500)
-        self.assertEqual(expense._get_balance_work_group(), 500)
-        self.opening.action_draft()
-        self.assertEqual(expense.project_credit, 0)
-        self.assertEqual(expense.group_credit, 0)
 
-    def test_group_and_request_compute_without_start_date(self):
+    def _imported_project_moves(self):
+        """Asientos como los importa AiciaWIN: tipo asiento, sin facturas ni pagos,
+        y con el proyecto también en las cuentas de balance."""
+        customer = self._account("asset_receivable", "T43000")
+        customer.reconcile = True
+        bank = self._account("asset_cash", "T57200")
+        income = self._account("income", "T70500")
+        vat = self._account("liability_current", "T47700")
+        project = {str(self.project.id): 100}
+        receiver = {str(self.receiver.id): 100}
+        invoice = [
+            (customer, 35848.34, project),
+            (income, -29626.73, project),
+            (vat, -6221.61, project),
+        ]
+        receipt = [
+            (bank, 35848.34, receiver),
+            (customer, -35848.34, project),
+            (vat, 6221.61, project),
+            (vat, -6221.61, receiver),
+            (income, 2962.67, project),
+            (income, -2962.67, receiver),
+        ]
+        journal = self.env["account.journal"].search(
+            [("company_id", "=", self.env.company.id), ("type", "=", "general")],
+            limit=1,
+        )
+        for lines in (invoice, receipt):
+            self.env["account.move"].create(
+                {
+                    "journal_id": journal.id,
+                    "date": fields.Date.today(),
+                    "line_ids": [
+                        Command.create(
+                            {
+                                "name": "Importado",
+                                "account_id": account.id,
+                                "debit": max(balance, 0),
+                                "credit": max(-balance, 0),
+                                "analytic_distribution": distribution,
+                            }
+                        )
+                        for account, balance, distribution in lines
+                    ],
+                }
+            ).action_post()
+
+    def test_imported_moves_match_portal_movements(self):
         self.opening.action_draft()
         self.env.company.project_cash_start_date = False
+        self._imported_project_moves()
         expense = self.env["portal.hr.expensive.request"].create(
             {
                 "user_id": self.env.user.id,
@@ -83,50 +118,27 @@ class TestPortalCash(TransactionCase):
                 "work_group_id": self.group.id,
             }
         )
-        self.assertEqual(self.project.cash_status, "active")
-        self.assertEqual(self.project.cash_available, 0)
-        self.assertEqual(self.group.cash_available, 0)
-        self.assertEqual(expense.project_credit, 0)
-        payment = self.env["account.payment"].create(
-            {
-                "journal_id": self.env["account.journal"]
-                .search(
-                    [("company_id", "=", self.env.company.id), ("type", "=", "bank")],
-                    limit=1,
-                )
-                .id,
-                "partner_type": "customer",
-                "payment_type": "inbound",
-                "partner_id": self.env.company.partner_id.id,
-                "amount": 1210,
-                "cash_project_id": self.project.id,
-                "cash_base_amount": 1000,
-            }
-        )
-        payment.action_post()
-        self.assertEqual(self.project.cash_available, 900)
-        self.assertEqual(self.group.cash_available, 900)
-        self.assertEqual(expense.project_credit, 900)
-        self.assertEqual(expense.group_credit, 900)
+        total = self.project._portal_movement_values()["total"]
+        self.assertAlmostEqual(total, 26664.06, 2)
+        self.assertAlmostEqual(self.project.balance, total, 2)
+        self.assertAlmostEqual(self.project.portal_balance, total, 2)
+        self.assertAlmostEqual(self.group.portal_balance, total, 2)
+        self.assertAlmostEqual(expense.project_credit, total, 2)
+        self.assertAlmostEqual(expense.group_credit, total, 2)
+        self.assertAlmostEqual(expense._get_balance_work_group(), total, 2)
+        # El disponible por caja no sabe leer estos asientos.
+        self.assertNotAlmostEqual(self.project.cash_available, total, 2)
 
-    def test_project_list_has_hidden_financial_columns(self):
-        view = self.env.ref("portal_requests.portal_my_projects")
-        arch = view._get_combined_arch()
-        for field in ("cash_available", "cash_receivable", "cash_payable"):
-            elements = arch.xpath(f"//span[@t-esc='project.{field}']")
-            self.assertTrue(elements)
-            self.assertEqual(elements[0].getparent().get("t-if"), "not hide_financials")
-
-    def test_detail_and_approval_show_three_amounts(self):
-        detail = self.env.ref("portal_requests.portal_my_project_detail")
-        arch = detail._get_combined_arch()
-        self.assertTrue(arch.xpath("//span[@t-esc='project.cash_available']"))
-        self.assertTrue(arch.xpath("//span[@t-esc='project.cash_receivable']"))
-        self.assertTrue(arch.xpath("//span[@t-esc='project.cash_payable']"))
+    def test_project_pages_show_the_movements_balance(self):
+        for name in ("portal_my_projects", "portal_my_project_detail"):
+            arch = self.env.ref(f"portal_requests.{name}")._get_combined_arch()
+            self.assertTrue(arch.xpath("//span[@t-esc='project.balance']"))
+            self.assertFalse(arch.xpath("//span[starts-with(@t-esc, 'project.cash_')]"))
         expense = self.env.ref("portal_requests.portal_my_expense_detail")
         arch = expense._get_combined_arch()
-        self.assertTrue(arch.xpath("//span[@t-field='expense.project_receivable']"))
-        self.assertTrue(arch.xpath("//span[@t-field='expense.project_payable']"))
+        self.assertTrue(arch.xpath("//span[@t-field='expense.project_credit']"))
+        self.assertFalse(arch.xpath("//span[@t-field='expense.project_receivable']"))
+        self.assertFalse(arch.xpath("//span[@t-field='expense.project_payable']"))
 
     def test_expense_template_works_with_older_portal_layout(self):
         parent = self.env.ref("portal_requests.portal_my_expense_detail")
@@ -136,10 +148,10 @@ class TestPortalCash(TransactionCase):
         parent.arch_db = etree.tostring(original, encoding="unicode")
         combined = parent._get_combined_arch()
         self.assertTrue(combined.xpath("//span[@t-field='expense.project_credit']"))
-        self.assertTrue(combined.xpath("//span[@t-field='expense.project_receivable']"))
 
     def test_administrative_and_secretary_visibility_is_preserved(self):
-        controller = ProjectCashPortal()
+        self._imported_project_moves()
+        controller = PortalRequestsCustomerPortal()
         for xmlid, hidden in (
             ("group_administrative", True),
             ("group_secretary", False),
@@ -154,16 +166,20 @@ class TestPortalCash(TransactionCase):
                 }
             )
             self.assertEqual(controller._hide_project_financials(user), hidden)
-            value = self.project.with_user(user).sudo().cash_available
-            self.assertEqual(value, 0 if hidden else 500)
+            project = self.project.with_user(user).sudo()
+            self.assertEqual(project.cash_available == 0, hidden)
+            self.assertAlmostEqual(
+                project.portal_balance, 0 if hidden else 26664.06, 2
+            )
 
     def test_export_respects_financial_visibility(self):
-        controller = ProjectCashPortal()
+        self._imported_project_moves()
+        controller = PortalRequestsCustomerPortal()
         fake_request = SimpleNamespace(
             env=self.env,
             make_response=lambda data, headers: (data, headers),
         )
-        path = "odoo.addons.aicia_project_cash_portal.controllers.portal_cash.request"
+        path = "odoo.addons.portal_requests.controllers.portal_main.request"
         for hidden in (True, False):
             values = {
                 "hide_financials": hidden,
@@ -181,8 +197,9 @@ class TestPortalCash(TransactionCase):
                 content, _headers = (
                     controller.portal_my_projects_export.original_endpoint(controller)
                 )
-            self.assertEqual("Saldo disponible" in content, not hidden)
-            self.assertEqual("500,00" in content, not hidden)
+            content = content.decode("utf-8-sig")
+            self.assertEqual("Saldo" in content, not hidden)
+            self.assertEqual("26.664,06" in content, not hidden)
 
     def test_approval_type_uses_existing_state_field(self):
         approval_type = self.env["type.approval"].create({"name": "Cash approval"})
