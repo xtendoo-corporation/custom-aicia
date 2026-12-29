@@ -1,35 +1,25 @@
 <h1>Pagar a un jefe de equipo una factura de proveedor que ha adelantado (remesa SEPA)</h1>
 <p><strong>Pregunta:</strong> un jefe de equipo ha pagado de su bolsillo la factura de un proveedor. ¿Cómo le devolvemos el dinero e incluimos ese pago en una remesa?</p>
-<p><strong>Respuesta corta:</strong> la factura se queda a nombre del proveedor. Con un asiento se pasa la deuda del proveedor al jefe de equipo, y después se le paga a él por transferencia SEPA dentro de un pago por lotes.</p>
+<p><strong>Respuesta corta:</strong> indica al jefe de equipo en <strong>A favor de</strong> al hacer la solicitud de gasto. Al contabilizar la factura, Odoo pasa solo la deuda del proveedor al jefe de equipo (cuenta 465000). Después se le paga a él por transferencia SEPA dentro de un pago por lotes.</p>
 <h2>Antes de empezar</h2>
 <ul>
-<li>La factura del proveedor está registrada y pendiente de pago.</li>
-<li>El contacto del jefe de equipo tiene su IBAN, marcado como de confianza, y la <strong>ciudad</strong> y el <strong>país</strong> rellenos.</li>
-<li>Si el jefe de equipo aparece repetido en Contactos, confirma cuál es la ficha correcta y usa siempre esa.</li>
+<li>El jefe de equipo pertenece al grupo de trabajo del proyecto y tiene ficha de empleado con su cuenta bancaria. Sin la cuenta no se puede aprobar la solicitud.</li>
+<li>Su contacto tiene el IBAN marcado como de confianza, y la <strong>ciudad</strong> y el <strong>país</strong> rellenos.</li>
 <li>No cambies el IBAN del proveedor por el del jefe de equipo: un mismo proveedor puede trabajar con varios jefes de equipo.</li>
 </ul>
-<h2>Asiento de traslado de la deuda</h2>
-<p>Ejemplo con una factura de 169,00 €:</p>
-<table class="table table-bordered"><tbody>
-<tr><td><strong>Cuenta</strong></td><td><strong>Contacto</strong></td><td><strong>Debe</strong></td><td><strong>Haber</strong></td></tr>
-<tr><td>La cuenta de proveedor que use la factura (p. ej. 410000)</td><td>Proveedor</td><td>169,00</td><td></td></tr>
-<tr><td>465000 Remuneraciones pendientes de pago</td><td>Jefe de equipo</td><td></td><td>169,00</td></tr>
-</tbody></table>
 <h2>Pasos en Odoo</h2>
-<h3>1. Crear el asiento</h3>
+<h3>1. Hacer la solicitud de gasto</h3>
 <ol>
-<li>Ve a <strong>Contabilidad &gt; Contabilidad &gt; Asientos contables</strong> y pulsa <strong>Nuevo</strong>.</li>
-<li>Elige el diario <strong>Operaciones varias</strong> y escribe el número de la factura en <strong>Referencia</strong>.</li>
-<li>Pulsa el icono de ajustes, a la derecha de las columnas, y marca <strong>Fecha de vencimiento</strong>. Solo hace falta la primera vez: el navegador lo recuerda.</li>
-<li>Añade las dos líneas de la tabla, cada una con su contacto.</li>
-<li>Pon la <strong>fecha de vencimiento</strong> en la línea del jefe de equipo (cuenta 465000).</li>
-<li>Pulsa <strong>Publicación</strong>.</li>
+<li>En el portal, crea una <strong>Solicitud de gastos</strong> con el tipo que corresponda: compra de bienes o servicios, material inventariable o liquidación de gastos.</li>
+<li>Elige el proyecto y, en <strong>A favor de</strong>, el jefe de equipo que ha pagado.</li>
+<li>Adjunta la factura y envía la solicitud. Al aprobarse, se crea la factura de proveedor en borrador.</li>
 </ol>
-<h3>2. Saldar la factura del proveedor</h3>
+<p>En una compra, si <strong>A favor de</strong> se deja vacío, se paga al proveedor. En una liquidación, el dinero se devuelve al solicitante.</p>
+<h3>2. Contabilizar la factura</h3>
 <ol>
-<li>Ve a <strong>Contabilidad &gt; Contabilidad &gt; Conciliar</strong>.</li>
-<li>Concilia la línea del proveedor del asiento con la de la factura.</li>
-<li>Comprueba que la factura aparece como pagada.</li>
+<li>Abre la factura en borrador desde la solicitud. Arriba debe avisar de que la ha pagado el jefe de equipo.</li>
+<li>Completa el proveedor, la fecha y las líneas con su IVA, y pulsa <strong>Confirmar</strong>.</li>
+<li>Comprueba que la factura aparece como pagada. Odoo ya ha creado el asiento de traslado, con su vencimiento, y lo ha conciliado con la factura.</li>
 </ol>
 <h3>3. Registrar el pago al jefe de equipo</h3>
 <ol>
@@ -46,12 +36,29 @@
 <li>Pulsa <strong>Añadir una línea</strong> y selecciona los pagos.</li>
 <li>Revisa los importes y pulsa <strong>Validar</strong> para generar el fichero SEPA que se sube al banco.</li>
 </ol>
+<h2>Si la factura no viene de una solicitud con «A favor de»</h2>
+<p>Usa este proceso solo si la factura ya está contabilizada a favor del proveedor o se registró sin solicitud. Sustituye a los pasos 1 y 2. Ejemplo con una factura de 169,00 €:</p>
+<table class="table table-bordered"><tbody>
+<tr><td><strong>Cuenta</strong></td><td><strong>Contacto</strong></td><td><strong>Debe</strong></td><td><strong>Haber</strong></td></tr>
+<tr><td>La cuenta de proveedor que use la factura (p. ej. 410000)</td><td>Proveedor</td><td>169,00</td><td></td></tr>
+<tr><td>465000 Remuneraciones pendientes de pago</td><td>Jefe de equipo</td><td></td><td>169,00</td></tr>
+</tbody></table>
+<ol>
+<li>Ve a <strong>Contabilidad &gt; Contabilidad &gt; Asientos contables</strong> y pulsa <strong>Nuevo</strong>.</li>
+<li>Elige el diario <strong>Operaciones varias</strong> y escribe el número de la factura en <strong>Referencia</strong>.</li>
+<li>Añade las dos líneas de la tabla, cada una con su contacto. Si el jefe de equipo aparece repetido en Contactos, confirma cuál es la ficha correcta y usa siempre esa.</li>
+<li>Pulsa <strong>Publicación</strong>. Odoo pone solo la fecha de vencimiento en la línea del jefe de equipo.</li>
+<li>Ve a <strong>Contabilidad &gt; Contabilidad &gt; Conciliar</strong> y concilia la línea del proveedor del asiento con la de la factura.</li>
+<li>Comprueba que la factura aparece como pagada y sigue con el paso 3.</li>
+</ol>
 <h2>Errores habituales</h2>
 <ul>
 <li><strong>El pago no aparece al añadirlo al lote:</strong> casi siempre se creó con <strong>Pago manual</strong>. Restablécelo a borrador, cancélalo y repite el paso 3 con Transferencias de crédito SEPA. El banco también debe coincidir con el del lote.</li>
 <li><strong>La factura no aparece en el lote:</strong> es normal. En el lote solo se añaden pagos ya registrados, no facturas.</li>
-<li><strong>La deuda no aparece en Importes a liquidar:</strong> el asiento sigue en borrador o a la línea del jefe de equipo le falta la fecha de vencimiento. Si es la fecha, restablece el asiento a borrador, ponla como se explica en el paso 1, publícalo y vuelve a conciliar la factura del proveedor (paso 2).</li>
+<li><strong>El jefe de equipo no sale en «A favor de»:</strong> no es miembro del grupo de trabajo del proyecto elegido o su usuario no tiene ficha de empleado.</li>
+<li><strong>La deuda no aparece en Importes a liquidar:</strong> la factura o el asiento siguen en borrador, o a la línea del jefe de equipo le falta la fecha de vencimiento. En un asiento hecho a mano, comprueba que cada línea tiene su contacto y su cuenta. Para corregirlo, restablécelo a borrador, publícalo y vuelve a conciliar la factura.</li>
+<li><strong>No deja pasar la factura a borrador:</strong> ya se ha devuelto el dinero al jefe de equipo. Anula antes ese pago.</li>
 <li><strong>Aviso "The country or city of these partners is not set":</strong> falta la ciudad o el país en la ficha del contacto. Complétalos antes de validar, porque el banco podría rechazar el fichero.</li>
-<li><strong>Pagar dos veces:</strong> no pulses Pagar en la factura del proveedor. Se salda con el asiento.</li>
+<li><strong>Pagar dos veces:</strong> no pulses Pagar en la factura del proveedor. Se salda con el asiento de traslado.</li>
 </ul>
 <p><strong>Última revisión:</strong> 29/12/2026</p>
