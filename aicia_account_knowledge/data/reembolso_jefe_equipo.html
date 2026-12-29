@@ -1,0 +1,56 @@
+<h1>Pagar a un jefe de equipo una factura de proveedor que ha adelantado (remesa SEPA)</h1>
+<p><strong>Pregunta:</strong> un jefe de equipo ha pagado de su bolsillo la factura de un proveedor. ¿Cómo le devolvemos el dinero e incluimos ese pago en una remesa?</p>
+<p><strong>Respuesta corta:</strong> la factura se queda a nombre del proveedor. Con un asiento se pasa la deuda del proveedor al jefe de equipo, y después se le paga a él por transferencia SEPA dentro de un pago por lotes.</p>
+<h2>Antes de empezar</h2>
+<ul>
+<li>La factura del proveedor está registrada y pendiente de pago.</li>
+<li>El contacto del jefe de equipo tiene su IBAN, marcado como de confianza, y la <strong>ciudad</strong> y el <strong>país</strong> rellenos.</li>
+<li>Si el jefe de equipo aparece repetido en Contactos, confirma cuál es la ficha correcta y usa siempre esa.</li>
+<li>No cambies el IBAN del proveedor por el del jefe de equipo: un mismo proveedor puede trabajar con varios jefes de equipo.</li>
+</ul>
+<h2>Asiento de traslado de la deuda</h2>
+<p>Ejemplo con una factura de 169,00 €:</p>
+<table class="table table-bordered"><tbody>
+<tr><td><strong>Cuenta</strong></td><td><strong>Contacto</strong></td><td><strong>Debe</strong></td><td><strong>Haber</strong></td></tr>
+<tr><td>La cuenta de proveedor que use la factura (p. ej. 410000)</td><td>Proveedor</td><td>169,00</td><td></td></tr>
+<tr><td>465000 Remuneraciones pendientes de pago</td><td>Jefe de equipo</td><td></td><td>169,00</td></tr>
+</tbody></table>
+<h2>Pasos en Odoo</h2>
+<h3>1. Crear el asiento</h3>
+<ol>
+<li>Ve a <strong>Contabilidad &gt; Contabilidad &gt; Asientos contables</strong> y pulsa <strong>Nuevo</strong>.</li>
+<li>Elige el diario <strong>Operaciones varias</strong> y escribe el número de la factura en <strong>Referencia</strong>.</li>
+<li>Añade las dos líneas de la tabla, cada una con su contacto.</li>
+<li>Guarda el asiento con el icono de la nube, <strong>sin publicarlo</strong>.</li><li>Abre el asiento por su dirección directa, porque desde este menú no se puede ver la fecha de vencimiento: mira el número con el que termina la dirección del navegador (por ejemplo, 94158) y escribe esa dirección cambiando lo que va después de <strong>/odoo/</strong> por <strong>account.move/94158</strong>, con tu número.</li><li>Pulsa el icono de ajustes, a la derecha de las columnas, y marca <strong>Fecha de vencimiento</strong>.</li><li>Pon la <strong>fecha de vencimiento</strong> en la línea del jefe de equipo (cuenta 465000).</li>
+<li>Pulsa <strong>Publicación</strong>.</li>
+</ol>
+<h3>2. Saldar la factura del proveedor</h3>
+<ol>
+<li>Ve a <strong>Contabilidad &gt; Contabilidad &gt; Conciliar</strong>.</li>
+<li>Concilia la línea del proveedor del asiento con la de la factura.</li>
+<li>Comprueba que la factura aparece como pagada.</li>
+</ol>
+<h3>3. Registrar el pago al jefe de equipo</h3>
+<ol>
+<li>Ve a <strong>Contabilidad &gt; Proveedores &gt; Importes a liquidar</strong>.</li>
+<li>Marca la casilla de la línea del jefe de equipo (cuenta 465000), sin abrirla. Puedes marcar varias.</li>
+<li>Pulsa <strong>Pagar</strong>.</li>
+<li>Elige el diario <strong>BANCO SANTANDER</strong> y el método <strong>Transferencias de crédito SEPA</strong>.</li>
+<li>Comprueba el importe y que el IBAN es el del jefe de equipo, y crea el pago.</li>
+</ol>
+<h3>4. Preparar la remesa</h3>
+<ol>
+<li>Ve a <strong>Contabilidad &gt; Proveedores &gt; Pagos por lotes</strong> y crea un lote o abre uno en estado Nuevo.</li>
+<li>Comprueba que el lote es de tipo <strong>Saliente</strong>, con BANCO SANTANDER y Transferencias de crédito SEPA.</li>
+<li>Pulsa <strong>Añadir una línea</strong> y selecciona los pagos.</li>
+<li>Revisa los importes y pulsa <strong>Validar</strong> para generar el fichero SEPA que se sube al banco.</li>
+</ol>
+<h2>Errores habituales</h2>
+<ul>
+<li><strong>El pago no aparece al añadirlo al lote:</strong> casi siempre se creó con <strong>Pago manual</strong>. Restablécelo a borrador, cancélalo y repite el paso 3 con Transferencias de crédito SEPA. El banco también debe coincidir con el del lote.</li>
+<li><strong>La factura no aparece en el lote:</strong> es normal. En el lote solo se añaden pagos ya registrados, no facturas.</li>
+<li><strong>La deuda no aparece en Importes a liquidar:</strong> el asiento sigue en borrador o a la línea del jefe de equipo le falta la fecha de vencimiento. Si es la fecha, restablece el asiento a borrador, ponla como se explica en el paso 1, publícalo y vuelve a conciliar la factura del proveedor (paso 2).</li>
+<li><strong>Aviso "The country or city of these partners is not set":</strong> falta la ciudad o el país en la ficha del contacto. Complétalos antes de validar, porque el banco podría rechazar el fichero.</li>
+<li><strong>Pagar dos veces:</strong> no pulses Pagar en la factura del proveedor. Se salda con el asiento.</li>
+</ul>
+<p><strong>Última revisión:</strong> 29/12/2026</p>

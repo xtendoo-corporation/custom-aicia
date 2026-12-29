@@ -7,4 +7,12 @@
         sequence="40"
         groups="account.group_account_readonly"
     />
+    <menuitem
+        id="menu_amounts_to_settle"
+        name="Importes a liquidar"
+        parent="account.menu_finance_payables"
+        action="account.action_amounts_to_settle"
+        groups="account.group_account_readonly,account.group_account_basic"
+        sequence="22"
+    />
 </odoo>
