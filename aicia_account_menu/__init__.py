@@ -1,1 +1,1 @@
-# Este módulo solo define menús compartidos.
+from . import models
