@@ -19,7 +19,7 @@ class AccountMoveLine(models.Model):
 
     def _compute_account_id(self):
         """Los tickets de una liquidación del portal se deben al empleado en la
-        cuenta 465, igual que las facturas que ha pagado, para reembolsarlo
+        cuenta 465000, igual que las facturas que ha pagado, para reembolsarlo
         todo en un único pago. El resto de gastos mantiene la cuenta estándar."""
         super()._compute_account_id()
         for line in self.filtered(lambda line: line.display_type == 'payment_term'):

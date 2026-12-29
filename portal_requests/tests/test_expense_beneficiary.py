@@ -178,6 +178,15 @@ class TestExpenseBeneficiaryAccounting(AccountTestInvoicingCommon):
         with self.assertRaisesRegex(UserError, '465'):
             company._employee_debt_account()
 
+    def test_only_account_465000_is_used(self):
+        # Una 465 anterior en el orden del plan contable no la sustituye.
+        self.env['account.account'].create({
+            'name': 'Otra 465', 'code': '4650', 'account_type': 'liability_payable'})
+        self.assertEqual(self.env.company._employee_debt_account(), self.debt_account)
+        self.debt_account.code = '465999'
+        with self.assertRaisesRegex(UserError, '465000'):
+            self.env.company._employee_debt_account()
+
     def test_beneficiary_must_belong_to_the_work_group(self):
         with self.assertRaises(ValidationError):
             self._create_request(employee=self.outsider_employee)

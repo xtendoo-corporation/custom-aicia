@@ -2408,7 +2408,7 @@ el de los tickets y la &lt;strong&gt;Diferencia sin justificar&lt;/strong&gt;.&l
 &lt;li&gt;Abre &lt;strong&gt;Facturas AICIA&lt;/strong&gt;, indica en cada factura el
 proveedor, la fecha y las líneas con su IVA, y
 &lt;strong&gt;Confírmala&lt;/strong&gt;. No se paga al proveedor: Odoo traslada la
-deuda al empleado (cuenta 465) y la factura queda pagada. En una compra
+deuda al empleado (cuenta 465000) y la factura queda pagada. En una compra
 con &lt;strong&gt;A favor de&lt;/strong&gt; ocurre lo mismo al confirmar su factura.&lt;/li&gt;
 &lt;li&gt;Cuando todas las facturas están confirmadas, el gasto de los tickets
 propone como importe el total declarado menos las facturas. Revísalo,

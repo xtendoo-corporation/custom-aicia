@@ -258,9 +258,9 @@ proveedor de los tickets. Para poder aprobarla, el empleado a reembolsar debe te
 **ficha de empleado con cuenta bancaria**; si no, la aprobación final se bloquea con
 un aviso.
 
-**Deuda con el empleado (cuenta 465).** Al contabilizar una factura pagada por un
+**Deuda con el empleado (cuenta 465000).** Al contabilizar una factura pagada por un
 empleado (de una liquidación o de una compra con **A favor de**), Odoo crea solo el
-asiento que salda al proveedor y deja la deuda en la 465 a nombre del empleado. Los
+asiento que salda al proveedor y deja la deuda en la 465000 a nombre del empleado. Los
 tickets de la liquidación van a la misma cuenta. Se liquida con **Reembolsar al
 empleado**, y el pago se puede incluir en una remesa junto con otros.
 

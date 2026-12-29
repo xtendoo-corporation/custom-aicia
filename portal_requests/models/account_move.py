@@ -71,7 +71,7 @@ class AccountMove(models.Model):
         return journal
 
     def _employee_payable_account(self):
-        """Contacto del empleado y cuenta 465 en la que se le debe el importe:
+        """Contacto del empleado y cuenta 465000 en la que se le debe el importe:
         la misma que los tickets de su liquidación (hr.expense), de modo que
         facturas y tickets se le reembolsan en un único pago."""
         self.ensure_one()

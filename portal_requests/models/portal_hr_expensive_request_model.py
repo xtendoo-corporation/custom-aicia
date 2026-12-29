@@ -141,7 +141,7 @@ class PortalHrExpensiveRequest(models.Model):
 
     def _employee_payable_lines(self):
         """Apuntes a pagar al empleado: el traslado de cada factura y el
-        asiento del gasto de los tickets, con su contacto en la cuenta 465."""
+        asiento del gasto de los tickets, con su contacto en la cuenta 465000."""
         self.ensure_one()
         record = self.sudo()
         invoices = record.employee_invoice_ids | record.invoice_created
@@ -644,7 +644,7 @@ class PortalHrExpensiveRequest(models.Model):
           marcada como pagada por el empleado. Al contabilizarla, su deuda se
           traslada del proveedor al empleado (account.move._post).
         - Los tickets: un gasto de hr_expense pagado por el empleado.
-        Así todo lo que se debe al empleado queda en la cuenta 465 y se le
+        Así todo lo que se debe al empleado queda en la cuenta 465000 y se le
         reembolsa en un único pago."""
         self.ensure_one()
         employee = self._get_beneficiary_employee()

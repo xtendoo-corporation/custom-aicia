@@ -16,7 +16,7 @@ class ExpenseRequestBeneficiary(models.Model):
     beneficiary_employee_id = fields.Many2one(
         'hr.employee', string='A favor de', copy=False, tracking=True, index='btree_not_null',
         help='Empleado del grupo de trabajo que ha adelantado el gasto. Al contabilizar la '
-             'factura, la deuda pasa del proveedor a este empleado (cuenta 465). En una '
+             'factura, la deuda pasa del proveedor a este empleado (cuenta 465000). En una '
              'liquidación sin indicar es el solicitante; en una compra, se paga al proveedor.')
     allowed_beneficiary_ids = fields.Many2many(
         'hr.employee', compute='_compute_allowed_beneficiary_ids', compute_sudo=True)
