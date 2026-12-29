@@ -1,5 +1,5 @@
 from odoo import Command, fields
-from odoo.tests import Form, tagged
+from odoo.tests import tagged
 from odoo.tools.safe_eval import safe_eval
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
@@ -112,15 +112,6 @@ class TestDebtTransferMaturity(AccountTestInvoicingCommon):
             lambda line: line.display_type == "payment_term"
         )
         self.assertEqual(term_line.date_maturity, fields.Date.to_date("2027-01-31"))
-
-    def test_account_is_configurable_in_settings(self):
-        account = self._create_account("465900")
-        with Form(self.env["res.config.settings"].sudo()) as settings:
-            settings.debt_transfer_account_id = account
-        settings.record.execute()
-        self.assertEqual(self.env.company.debt_transfer_account_id, account)
-        self.assertTrue(self._post_entry(credit_account=account).date_maturity)
-        self.assertFalse(self._post_entry().date_maturity)
 
     def test_company_without_account_posts_normally(self):
         self.debt_account.code = "465999"

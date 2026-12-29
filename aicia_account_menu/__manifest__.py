@@ -9,7 +9,6 @@
     "data": [
         "views/account_move_action.xml",
         "views/menu_views.xml",
-        "views/res_config_settings_views.xml",
     ],
     "installable": True,
     "application": False,
