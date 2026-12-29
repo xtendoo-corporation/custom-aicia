@@ -10,6 +10,7 @@ from odoo import Command
 from odoo.exceptions import UserError, ValidationError
 from odoo.http import Request
 from odoo.tests import Form, HttpCase, TransactionCase, tagged
+from odoo.tools.safe_eval import safe_eval
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 
@@ -120,6 +121,22 @@ class TestExpenseBeneficiaryAccounting(AccountTestInvoicingCommon):
                 self.assertTrue(request.is_reimbursed)
                 self.assertEqual(request.request_pending_amount, 0.0)
                 self.assertEqual(request.request_paid_amount, 100.0)
+
+    def test_transferred_debt_has_maturity_and_can_be_settled(self):
+        # El vencimiento lo pone aicia_account_menu, que no es dependencia.
+        if not hasattr(self.env['account.move'], '_set_debt_transfer_maturity'):
+            self.skipTest('aicia_account_menu no instalado')
+        request = self._create_request(employee=self.employee)
+        self._approve(request)
+        invoice = request.invoice_created
+        self._post_invoice(invoice)
+
+        line = request._employee_payable_lines()
+        self.assertEqual(line.move_id, invoice.employee_transfer_move_id)
+        self.assertTrue(line.date_maturity)
+        self.assertEqual(line.date_maturity, line.move_id.date)
+        action = self.env.ref('account.action_amounts_to_settle').sudo()
+        self.assertEqual(line.filtered_domain(safe_eval(action.domain)), line)
 
     def test_purchase_without_beneficiary_is_owed_to_supplier(self):
         request = self._create_request()
