@@ -141,11 +141,12 @@ class PortalHrExpensiveRequest(models.Model):
 
     def _employee_payable_lines(self):
         """Apuntes a pagar al empleado: el traslado de cada factura y el
-        asiento del gasto de los tickets, en la cuenta a pagar de su contacto."""
+        asiento del gasto de los tickets, con su contacto en la cuenta 465."""
         self.ensure_one()
         record = self.sudo()
-        moves = record.employee_invoice_ids.employee_transfer_move_id | record.expense_id.account_move_id
-        employees = record.expense_id.employee_id | record.employee_invoice_ids.paid_by_employee_id
+        invoices = record.employee_invoice_ids | record.invoice_created
+        moves = invoices.employee_transfer_move_id | record.expense_id.account_move_id
+        employees = record.expense_id.employee_id | invoices.paid_by_employee_id
         partner = employees.work_contact_id
         return moves.filtered(lambda move: move.state == 'posted').line_ids.filtered(
             lambda line: line.account_id.account_type == 'liability_payable' and line.partner_id in partner)
@@ -162,11 +163,13 @@ class PortalHrExpensiveRequest(models.Model):
     @api.depends(
         'type', 'employee_invoice_ids.employee_transfer_move_id.state',
         'employee_invoice_ids.employee_transfer_move_id.line_ids.amount_residual',
+        'invoice_created.employee_transfer_move_id.state',
+        'invoice_created.employee_transfer_move_id.line_ids.amount_residual',
         'expense_id.account_move_id.state', 'expense_id.account_move_id.line_ids.amount_residual')
     def _compute_reimbursement_amounts(self):
         for record in self:
             owed = paid = pending = 0.0
-            if record.type == 'liquidacion_gastos' and record.id:
+            if record.id and record._has_employee_debt():
                 lines = record._employee_payable_lines()
                 owed = -sum(lines.mapped('balance'))
                 pending = -sum(lines.mapped('amount_residual'))
@@ -177,16 +180,17 @@ class PortalHrExpensiveRequest(models.Model):
     def _has_documents_pending_accounting(self):
         self.ensure_one()
         record = self.sudo()
-        draft_invoices = record.employee_invoice_ids.filtered(lambda move: move.state == 'draft')
+        draft_invoices = (record.employee_invoice_ids | record.invoice_created).filtered(lambda move: move.state == 'draft')
         expense_pending = record.expense_id and not record.expense_id.account_move_id
         return bool(draft_invoices or expense_pending)
 
     @api.depends(
         'employee_invoice_ids.employee_transfer_move_id.line_ids.reconciled',
+        'invoice_created.employee_transfer_move_id.line_ids.reconciled',
         'expense_id.account_move_id.line_ids.reconciled')
     def _compute_is_reimbursed(self):
         for record in self:
-            if record.type != 'liquidacion_gastos' or not record.id:
+            if not record.id or not record._has_employee_debt():
                 record.is_reimbursed = False
                 continue
             lines = record._employee_payable_lines()
@@ -500,10 +504,14 @@ class PortalHrExpensiveRequest(models.Model):
         # Lógica para crear la factura de compra en blanco con el adjunto y la distribución contable
         # El analytic_distribution debe ser un JSON con formato: {str(account_id): percentage}
         analytic_distribution = {str(self.project.id): 100.0}
+        beneficiary = self.sudo().beneficiary_employee_id
+        if beneficiary:
+            self._check_reimbursable_employee(beneficiary)
         attachments = self.env['ir.attachment'].search(
             [('res_model', '=', 'portal.hr.expensive.request'), ('res_id', '=', self.id)])
 
-        invoice_vals = {'move_type': 'in_invoice'}
+        # Con «A favor de», al contabilizarla la deuda pasa al empleado.
+        invoice_vals = {'move_type': 'in_invoice', 'paid_by_employee_id': beneficiary.id}
         # Header analytic field is added by aicia_account_move_analytic_account
         if 'analytic_distribution' in self.env['account.move']._fields:
             invoice_vals['analytic_distribution'] = analytic_distribution
@@ -610,7 +618,8 @@ class PortalHrExpensiveRequest(models.Model):
         }
 
     def _get_requester_employee(self):
-        """Ficha de empleado del solicitante, a quien se reembolsa el gasto.
+        """Ficha de empleado del solicitante, a quien se reembolsa el gasto si
+        no se indica otro empleado en «A favor de».
         Si tiene varias, se prefiere la de la compañía activa."""
         self.ensure_one()
         employees = self.env['hr.employee'].sudo().search(
@@ -625,12 +634,7 @@ class PortalHrExpensiveRequest(models.Model):
                 'aprobar la liquidación de gastos para poder reembolsarle el importe.',
                 self.user_id.name,
             ))
-        if not employee.primary_bank_account_id:
-            raise UserError(_(
-                'El empleado %s no tiene cuenta bancaria en su ficha. Indíquela antes de '
-                'aprobar la liquidación de gastos para poder transferirle el reembolso.',
-                employee.name,
-            ))
+        self._check_reimbursable_employee(employee)
         return employee
 
     def _create_liquidation_documents(self):
@@ -640,10 +644,10 @@ class PortalHrExpensiveRequest(models.Model):
           marcada como pagada por el empleado. Al contabilizarla, su deuda se
           traslada del proveedor al empleado (account.move._post).
         - Los tickets: un gasto de hr_expense pagado por el empleado.
-        Así todo lo que se debe al empleado queda en su cuenta a pagar y se
-        le reembolsa en un único pago."""
+        Así todo lo que se debe al empleado queda en la cuenta 465 y se le
+        reembolsa en un único pago."""
         self.ensure_one()
-        employee = self._get_requester_employee()
+        employee = self._get_beneficiary_employee()
         attachments = self.env['ir.attachment'].sudo().search(
             [('res_model', '=', self._name), ('res_id', '=', self.id)])
         invoice_attachments = attachments & self.sudo().employee_invoice_attachment_ids
@@ -739,7 +743,7 @@ class PortalHrExpensiveRequest(models.Model):
         if not lines:
             raise UserError(_(
                 'No hay importes pendientes de reembolsar. Contabilice las facturas y el '
-                'gasto de la liquidación antes de pagar al empleado.'))
+                'gasto de la solicitud antes de pagar al empleado.'))
         return {
             'type': 'ir.actions.act_window',
             'name': _('Reembolsar al empleado'),
@@ -866,7 +870,7 @@ class PortalHrExpensiveRequest(models.Model):
                     body_html = f"""
                                 <p>Estimado/a {admin_name},</p>
                                 <p>Se ha solicitado una nueva revisión de la solicitud de gasto, por parte de {user_name}.</p>
-                                {self._gratification_beneficiary_html()}
+                                {self._gratification_beneficiary_html()}{self._beneficiary_html()}
                                 <p>Puede acceder a ella a traves del siguiente enlace:</p>
                                 <p><strong>Enlace:</strong> <a href="{expensive_request_link}">Solicitud</a></p>
                                 <p>Saludos cordiales, Odoo</p>
@@ -887,7 +891,7 @@ class PortalHrExpensiveRequest(models.Model):
                     body_html = f"""
                                 <p>Estimado/a {admin_name},</p>
                                 <p>La solicitud de gasto en el proyecto {company_name} ha sido aprobada por el jefe de equipo ({user_name}).</p>
-                                {self._gratification_beneficiary_html()}
+                                {self._gratification_beneficiary_html()}{self._beneficiary_html()}
                                 <p>Puede acceder a ella a traves del siguiente enlace:</p>
                                 <p><strong>Enlace:</strong> <a href="{expensive_request_link}">Solicitud</a></p>
                                 <p>Saludos cordiales, Odoo</p>
@@ -929,7 +933,7 @@ class PortalHrExpensiveRequest(models.Model):
                     body_html = f"""
                                 <p>Estimado/a {admin_name},</p>
                                 <p>La solicitud de gasto en el proyecto {company_name} ha sido aprobada por el responsable de compras ({user_name}).</p>
-                                {self._gratification_beneficiary_html()}
+                                {self._gratification_beneficiary_html()}{self._beneficiary_html()}
                                 <p>Puede acceder a ella a traves del siguiente enlace:</p>
                                 <p><strong>Enlace:</strong> <a href="{expensive_request_link}">Solicitud</a></p>
                                 <p>Saludos cordiales, Odoo</p>

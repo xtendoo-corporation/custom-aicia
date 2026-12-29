@@ -5,8 +5,8 @@ from odoo.exceptions import UserError
 class AccountMove(models.Model):
     _inherit = 'account.move'
 
-    # Facturas a nombre de AICIA que ha pagado un empleado y que se le
-    # reembolsan dentro de una liquidación de gastos del portal.
+    # Facturas que ha pagado un empleado y que se le reembolsan: las de una
+    # liquidación de gastos del portal o las de una compra «A favor de» él.
     employee_liquidation_id = fields.Many2one(
         'portal.hr.expensive.request', string='Liquidación de gastos',
         readonly=True, copy=False, index='btree_not_null')
@@ -71,8 +71,8 @@ class AccountMove(models.Model):
         return journal
 
     def _employee_payable_account(self):
-        """Cuenta a pagar del contacto del empleado: la misma que usa
-        hr_expense para los gastos pagados por el empleado, de modo que
+        """Contacto del empleado y cuenta 465 en la que se le debe el importe:
+        la misma que los tickets de su liquidación (hr.expense), de modo que
         facturas y tickets se le reembolsan en un único pago."""
         self.ensure_one()
         partner = self.paid_by_employee_id.sudo().work_contact_id
@@ -80,8 +80,7 @@ class AccountMove(models.Model):
             raise UserError(_(
                 'El empleado %s no tiene contacto de trabajo: no se le puede trasladar la '
                 'deuda de la factura.', self.paid_by_employee_id.name))
-        partner = partner.with_company(self.company_id)
-        return partner, partner.property_account_payable_id or partner.parent_id.property_account_payable_id
+        return partner, self.company_id._employee_debt_account()
 
     def _transfer_payable_to_employee(self):
         """Asiento que salda la deuda con el proveedor contra el empleado que

@@ -149,6 +149,20 @@
                                                 <p><span class="badge bg-info">Sí</span></p>
                                             </div>
                                         </div>
+                                        <t t-set="beneficiary" t-value="expense.sudo().beneficiary_employee_id"/>
+                                        <div class="row mb-3" t-if="beneficiary">
+                                            <div class="col-md-6">
+                                                <strong>A favor de:</strong>
+                                                <p><span t-esc="beneficiary.name"/></p>
+                                            </div>
+                                            <div class="col-md-6" t-if="expense.type != 'liquidacion_gastos' and expense.status == 'approve'">
+                                                <strong>Reembolso:</strong>
+                                                <p>
+                                                    <span t-if="expense.is_reimbursed" class="badge bg-success">Reembolsada</span>
+                                                    <span t-else="" class="badge bg-secondary">Pendiente de reembolso</span>
+                                                </p>
+                                            </div>
+                                        </div>
                                         <div class="row mb-3" t-if="expense.type == 'gratificacion'">
                                             <div class="col-md-6">
                                                 <strong>Beneficiario de la gratificación:</strong>

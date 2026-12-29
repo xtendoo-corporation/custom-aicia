@@ -24,6 +24,22 @@ class PortalHrExpensiveRequestController(Controller):
         ]
 
     @staticmethod
+    def _get_beneficiary(expensive_type, project, requester, value):
+        """Empleado elegido en «A favor de». Sin elegir, una liquidación es a
+        favor del solicitante y una compra se sigue pagando al proveedor.
+        Devuelve None si el valor recibido no es un empleado permitido."""
+        ExpenseRequest = request.env['portal.hr.expensive.request'].sudo()
+        no_employee = request.env['hr.employee'].sudo()
+        if expensive_type not in ExpenseRequest._beneficiary_types:
+            return no_employee
+        if not value:
+            if expensive_type != 'liquidacion_gastos':
+                return no_employee
+            return ExpenseRequest._employees_of_users(requester)[:1]
+        allowed = ExpenseRequest._employees_of_users(project.work_group_id.user_ids | requester)
+        return allowed.filtered(lambda employee: str(employee.id) == value) or None
+
+    @staticmethod
     def _create_attachment(expensive, file_storage, name=None):
         return request.env['ir.attachment'].sudo().create({
             'name': name or file_storage.filename,
@@ -62,6 +78,8 @@ class PortalHrExpensiveRequestController(Controller):
             allowed_companies = allowed_companies | wg_companies
         return request.render('portal_requests.portal_hr_expensive_request_template', {
             'companies': allowed_companies,
+            'beneficiaries': request.env['portal.hr.expensive.request']._beneficiary_options(
+                allowed_companies, user),
         })
 
     @route('/portal/hr_expensive_request/submit', type='http', auth='user', website=True, methods=['POST'])
@@ -111,6 +129,11 @@ class PortalHrExpensiveRequestController(Controller):
             # En la liquidación el umbral se decide con el total declarado.
             is_more = liquidation_amount > self.DIRECTOR_THRESHOLD
         requester = request.env['res.users'].sudo().browse(int(user_id))
+        beneficiary = self._get_beneficiary(
+            expensive_type, request.env['account.analytic.account'].sudo().browse(project),
+            requester, post.get('beneficiary_employee_id'))
+        if beneficiary is None:
+            return request.redirect('/portal/hr_expensive_request?error=beneficiary')
         # A petición del cliente, el Administrativo vuelve a pasar por la
         # aprobación del Jefe de Equipo: solo el propio Jefe de Equipo
         # solicita directamente al Responsable de Compras (o de
@@ -135,6 +158,7 @@ class PortalHrExpensiveRequestController(Controller):
             'hired_by_aicia': hired_by_aicia,
             'gratification_amount': gratification_amount,
             'gratification_beneficiary': gratification_beneficiary,
+            'beneficiary_employee_id': beneficiary.id,
             **proforma_values,
         })
         if expensive_type == 'liquidacion_gastos':
@@ -178,7 +202,7 @@ class PortalHrExpensiveRequestController(Controller):
                             <li><strong>Enlace:</strong> <a href="{expensive_request_link}">Solicitud</a></li>
                         <ul>
                         </p>
-                        {expensive_request._gratification_beneficiary_html()}
+                        {expensive_request._gratification_beneficiary_html()}{expensive_request._beneficiary_html()}
                         <p>Saludos cordiales, Odoo</p>
                     """
             email = admin_user.email

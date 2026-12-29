@@ -3,7 +3,10 @@ from . import portal_request_notify_mixin
 from . import portal_approval_request_model
 from . import portal_hr_employee_request_model
 from . import portal_hr_employee_intern_request_model
+from . import res_company
 from . import portal_hr_expensive_request_model
+from . import expense_beneficiary
+from . import hr_expense
 from . import portal_inovice_requests_model
 from . import portal_project_end_request_model
 from . import portal_project_requests_model

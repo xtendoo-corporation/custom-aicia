@@ -227,7 +227,9 @@ Un único formulario cubre cuatro tipologías:
 **Flujo resumido:**
 
 1. El solicitante elige el **tipo**, el **proyecto** y adjunta los documentos
-   (en PDF).
+   (en PDF). En liquidaciones y compras puede indicar **A favor de**: el empleado
+   del grupo de trabajo del proyecto que ha adelantado el gasto. Vacío, una
+   liquidación es a favor del solicitante y una compra se paga al proveedor.
 2. **Aprueba el Jefe de Equipo** de su grupo de trabajo → se notifica al
    **segundo aprobador** (Personal y Compras, o Clientes y Becarios en el caso de
    gratificación). El Responsable de Clientes y Becarios encuentra las
@@ -246,14 +248,21 @@ Un único formulario cubre cuatro tipologías:
 | Tipo | Documento generado |
 |---|---|
 | Compra de bienes o servicios, material inventariable | Factura de proveedor en borrador con los PDF adjuntos |
-| **Liquidación de gastos** | **Gasto** (app Gastos) a nombre del **empleado solicitante**, pagado por el empleado (a reembolsar), en borrador y con todos los justificantes adjuntos |
+| **Liquidación de gastos** | **Gasto** (app Gastos) a nombre del empleado indicado en **A favor de** (por defecto, el solicitante), pagado por el empleado (a reembolsar), en borrador y con todos los justificantes adjuntos |
 | Solicitud de gratificación | Ningún documento: queda pendiente de marcar como pagada |
 
 En la liquidación de gastos, Contabilidad abre el gasto (botón **Gasto** de la
 solicitud, o la app *Gastos*), indica el importe, lo **aprueba**, lo
 **contabiliza** y **registra el pago**: el reembolso se hace al empleado, no al
-proveedor de los tickets. Para poder aprobarla, el solicitante debe tener
-**ficha de empleado**; si no la tiene, la aprobación final se bloquea con un aviso.
+proveedor de los tickets. Para poder aprobarla, el empleado a reembolsar debe tener
+**ficha de empleado con cuenta bancaria**; si no, la aprobación final se bloquea con
+un aviso.
+
+**Deuda con el empleado (cuenta 465).** Al contabilizar una factura pagada por un
+empleado (de una liquidación o de una compra con **A favor de**), Odoo crea solo el
+asiento que salda al proveedor y deja la deuda en la 465 a nombre del empleado. Los
+tickets de la liquidación van a la misma cuenta. Se liquida con **Reembolsar al
+empleado**, y el pago se puede incluir en una remesa junto con otros.
 
 > Si el propio **Jefe de Equipo** es quien solicita el gasto, su solicitud pasa
 > directamente al segundo aprobador (no se auto-aprueba).

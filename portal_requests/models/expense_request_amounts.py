@@ -39,6 +39,7 @@ class ExpenseRequestAmounts(models.Model):
         "invoice_created.amount_total",
         "invoice_created.amount_residual",
         "invoice_created.currency_id",
+        "invoice_created.employee_transfer_move_id",
     )
     def _compute_request_amounts(self):
         for request in self:
@@ -60,6 +61,13 @@ class ExpenseRequestAmounts(models.Model):
                     pending = (
                         invoice.amount_residual if invoice.state == "posted" else total
                     )
+                    if invoice.employee_transfer_move_id:
+                        # Saldada con el proveedor, pero se debe al empleado.
+                        pending = -sum(
+                            request._employee_payable_lines().mapped(
+                                "amount_residual_currency"
+                            )
+                        )
                     paid = total - pending
             request.request_amount_currency_id = currency
             request.request_total_amount = total

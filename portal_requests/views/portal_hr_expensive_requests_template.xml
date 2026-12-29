@@ -33,6 +33,9 @@
                                     En una liquidación de gastos indique el importe total adelantado y adjunte al
                                     menos un ticket o una factura.
                                 </div>
+                                <div t-if="request.params.get('error') == 'beneficiary'" class="alert alert-danger" role="alert">
+                                    El empleado indicado en «A favor de» no pertenece al grupo de trabajo del proyecto.
+                                </div>
                                 <div class="container">
                                     <form action="/portal/hr_expensive_request/submit" method="POST" enctype="multipart/form-data">
                                         <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
@@ -78,11 +81,32 @@
                                                                 class="form-control s_website_form_input">
                                                             <option value="0">Selecciona un proyecto</option>
                                                             <t t-foreach="companies" t-as="company">
-                                                                <option t-att-value="company.id">
+                                                                <option t-att-value="company.id" t-att-data-work-group="company.sudo().work_group_id.id">
                                                                     <t t-esc="company.name"/>
                                                                 </option>
                                                             </t>
                                                         </select>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <!--A FAVOR DE: empleado que ha adelantado el gasto-->
+                                            <div class="mb-0 py-2 col-12" id="beneficiary_div" style="display: none;">
+                                                <div class="row s_col_no_resize s_col_no_bgcolor">
+                                                    <label class="col-form-label col-sm-auto s_website_form_label"
+                                                           style="width: 200px" for="beneficiary_employee_id">
+                                                        <span class="s_website_form_label_content">A favor de</span>
+                                                    </label>
+                                                    <div class="col-sm">
+                                                        <select id="beneficiary_employee_id" name="beneficiary_employee_id"
+                                                                class="form-control s_website_form_input" disabled="disabled">
+                                                            <option value="" id="beneficiary_empty"/>
+                                                            <option t-foreach="beneficiaries" t-as="beneficiary"
+                                                                    t-att-value="beneficiary['id']"
+                                                                    t-att-data-work-groups="beneficiary['work_groups']"
+                                                                    t-att-data-requester="'1' if beneficiary['is_requester'] else None"
+                                                                    t-esc="beneficiary['name']"/>
+                                                        </select>
+                                                        <small class="form-text text-muted">Empleado del grupo de trabajo que ha pagado el gasto y a quien hay que reembolsárselo.</small>
                                                     </div>
                                                 </div>
                                             </div>
@@ -355,6 +379,30 @@
                                         }
                                         });
                                         }
+                                        // «A favor de»: solo en liquidaciones y compras, con los miembros
+                                        // del grupo de trabajo del proyecto elegido y el solicitante.
+                                        function updateBeneficiaries() {
+                                            var type = document.getElementById("expensive_type").value;
+                                            var select = document.getElementById("beneficiary_employee_id");
+                                            var visible = ["liquidacion_gastos", "bienes_servicios", "material_inventariable"].includes(type);
+                                            document.getElementById("beneficiary_div").style.display = visible ? "block" : "none";
+                                            select.disabled = !visible;
+                                            document.getElementById("beneficiary_empty").textContent = type === "liquidacion_gastos"
+                                                ? "El solicitante" : "Nadie: se paga al proveedor";
+                                            var project = document.getElementById("company_id").selectedOptions[0];
+                                            var work_group = (project ? project.dataset.workGroup : "") || "none";
+                                            Array.from(select.options).forEach(function (option) {
+                                                var allowed = !option.value || option.dataset.requester
+                                                    || option.dataset.workGroups.split(",").includes(work_group);
+                                                option.hidden = option.disabled = !allowed;
+                                            });
+                                            if (select.selectedOptions[0]?.disabled) {
+                                                select.value = "";
+                                            }
+                                        }
+                                        document.getElementById("company_id").addEventListener("change", updateBeneficiaries);
+                                        document.getElementById("expensive_type").addEventListener("change", updateBeneficiaries);
+                                        updateBeneficiaries();
                                         //PARTE DE MOSTRAR EL CAMPO DE REASON Y FACTURA CUANDO SE SELECCIONA UNA TIPO FACTURA
                                         document.getElementById("expensive_type").addEventListener("change", function() {
                                         var expensive_type = document.getElementById("expensive_type").value;

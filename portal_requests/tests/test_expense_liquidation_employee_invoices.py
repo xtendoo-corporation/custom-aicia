@@ -6,8 +6,8 @@ las facturas a nombre de AICIA. Al aprobar:
 - cada factura se registra como factura de proveedor pagada por el empleado;
   al contabilizarla, su deuda se traslada del proveedor al empleado;
 - los tickets se reembolsan como gasto de hr_expense.
-Todo lo pendiente queda en la cuenta a pagar del empleado y se le paga de
-una sola vez.
+Todo lo pendiente queda en la cuenta 465 a nombre del empleado y se le paga
+de una sola vez.
 """
 import base64
 
@@ -16,6 +16,8 @@ from odoo.exceptions import UserError
 from odoo.tests import tagged
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
+
+from .common import ensure_employee_debt_account
 
 
 @tagged('post_install', '-at_install')
@@ -55,6 +57,7 @@ class TestLiquidationEmployeeInvoices(AccountTestInvoicingCommon):
         cls.employee.bank_account_ids = [Command.set(bank.ids)]
         cls.employee_partner = cls.employee.work_contact_id
         cls.bank_journal = cls.company_data['default_journal_bank']
+        cls.debt_account = ensure_employee_debt_account(cls.env)
 
     # Helpers ---------------------------------------------------------------
 
@@ -195,9 +198,7 @@ class TestLiquidationEmployeeInvoices(AccountTestInvoicingCommon):
         self.assertFalse(invoice.amount_residual)
         employee_line = self._employee_line(invoice)
         self.assertEqual(employee_line.amount_residual, -200.0)
-        self.assertEqual(
-            employee_line.account_id,
-            self.employee_partner.with_company(invoice.company_id).property_account_payable_id)
+        self.assertEqual(employee_line.account_id, self.debt_account)
         self.assertFalse(request.is_reimbursed)
 
     def test_tickets_amount_is_total_minus_posted_invoices(self):
@@ -264,6 +265,8 @@ class TestLiquidationEmployeeInvoices(AccountTestInvoicingCommon):
         lines = request._employee_payable_lines()
         self.assertEqual(len(lines), 3)
         self.assertEqual(sum(lines.mapped('amount_residual')), -350.0)
+        # Facturas y tickets en la misma cuenta: por eso basta un único pago.
+        self.assertEqual(lines.account_id, self.debt_account)
 
         payments = self._pay_employee(request)
         self.assertEqual(len(payments), 1)

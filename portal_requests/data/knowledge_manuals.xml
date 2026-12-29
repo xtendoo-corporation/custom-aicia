@@ -272,6 +272,9 @@ material inventariable, liquidación de gastos o gratificación.&lt;/li&gt;
 &lt;strong&gt;un solo&lt;/strong&gt; archivo (el formulario); si subes más, solo se
 guarda el primero. El material inventariable pide además un
 &lt;strong&gt;archivo de inventario&lt;/strong&gt;.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;A favor de&lt;/strong&gt; (en compras): si un compañero del grupo de
+trabajo ha pagado la factura, elígelo y se le reembolsará a él. Si lo dejas
+vacío, se paga al proveedor.&lt;/li&gt;
 &lt;li&gt;&lt;strong&gt;¿Es mas de 10000€?&lt;/strong&gt;: márcalo si el importe supera
 esa cifra.&lt;/li&gt;
 &lt;li&gt;Si eliges &lt;strong&gt;Liquidación de gastos&lt;/strong&gt; el formulario
@@ -298,6 +301,8 @@ una inscripción…). Los tickets y las facturas a nombre de AICIA van en la
 &lt;li&gt;En &lt;strong&gt;Tipo&lt;/strong&gt; elige &lt;strong&gt;Liquidación de gastos&lt;/strong&gt; y en
 &lt;strong&gt;Compañía&lt;/strong&gt; el proyecto. El formulario cambia y muestra tres
 campos nuevos.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;A favor de&lt;/strong&gt;: el empleado del grupo de trabajo a quien hay
+que reembolsar. Si lo dejas vacío, eres tú.&lt;/li&gt;
 &lt;li&gt;&lt;strong&gt;Importe total adelantado&lt;/strong&gt;: la suma de todo lo que has
 pagado, facturas y tickets juntos (admite decimales con coma).&lt;/li&gt;
 &lt;li&gt;&lt;strong&gt;Gastos (tickets)&lt;/strong&gt;: sube aquí los tickets y justificantes que
@@ -808,6 +813,9 @@ material inventariable, liquidación de gastos o gratificación.&lt;/li&gt;
 &lt;strong&gt;un solo&lt;/strong&gt; archivo (el formulario); si subes más, solo se
 guarda el primero. El material inventariable pide además un
 &lt;strong&gt;archivo de inventario&lt;/strong&gt;.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;A favor de&lt;/strong&gt; (en compras): si un compañero del grupo de
+trabajo ha pagado la factura, elígelo y se le reembolsará a él. Si lo dejas
+vacío, se paga al proveedor.&lt;/li&gt;
 &lt;li&gt;&lt;strong&gt;¿Es mas de 10000€?&lt;/strong&gt;: márcalo si el importe supera
 esa cifra.&lt;/li&gt;
 &lt;li&gt;Si eliges &lt;strong&gt;Liquidación de gastos&lt;/strong&gt; el formulario
@@ -834,6 +842,8 @@ una inscripción…). Los tickets y las facturas a nombre de AICIA van en la
 &lt;li&gt;En &lt;strong&gt;Tipo&lt;/strong&gt; elige &lt;strong&gt;Liquidación de gastos&lt;/strong&gt; y en
 &lt;strong&gt;Compañía&lt;/strong&gt; el proyecto. El formulario cambia y muestra tres
 campos nuevos.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;A favor de&lt;/strong&gt;: el empleado del grupo de trabajo a quien hay
+que reembolsar. Si lo dejas vacío, eres tú.&lt;/li&gt;
 &lt;li&gt;&lt;strong&gt;Importe total adelantado&lt;/strong&gt;: la suma de todo lo que has
 pagado, facturas y tickets juntos (admite decimales con coma).&lt;/li&gt;
 &lt;li&gt;&lt;strong&gt;Gastos (tickets)&lt;/strong&gt;: sube aquí los tickets y justificantes que
@@ -2376,8 +2386,10 @@ al 100 % del proyecto.&lt;/li&gt;
 &lt;li&gt;en una &lt;strong&gt;liquidación de gastos&lt;/strong&gt; se crea, en su lugar,
 una &lt;strong&gt;factura de proveedor en borrador por cada factura a nombre
 de AICIA&lt;/strong&gt; (marcada como pagada por el empleado) y un
-&lt;strong&gt;gasto del empleado&lt;/strong&gt; con los tickets. El solicitante
-necesita ficha de empleado con cuenta bancaria.&lt;/li&gt;
+&lt;strong&gt;gasto del empleado&lt;/strong&gt; con los tickets. El empleado indicado en
+&lt;strong&gt;A favor de&lt;/strong&gt; necesita cuenta bancaria en su ficha.&lt;/li&gt;
+&lt;li&gt;en una &lt;strong&gt;compra con «A favor de»&lt;/strong&gt;, la factura en borrador
+queda marcada como pagada por ese empleado y se le reembolsa a él.&lt;/li&gt;
 &lt;/ul&gt;&lt;/li&gt;
 &lt;li&gt;O pulsa &lt;strong&gt;Rechazar&lt;/strong&gt;, escribe el motivo y acepta: pasa
 a &lt;strong&gt;Volver a revisar&lt;/strong&gt; y el solicitante recibe el motivo
@@ -2396,7 +2408,8 @@ el de los tickets y la &lt;strong&gt;Diferencia sin justificar&lt;/strong&gt;.&l
 &lt;li&gt;Abre &lt;strong&gt;Facturas AICIA&lt;/strong&gt;, indica en cada factura el
 proveedor, la fecha y las líneas con su IVA, y
 &lt;strong&gt;Confírmala&lt;/strong&gt;. No se paga al proveedor: Odoo traslada la
-deuda al empleado y la factura queda pagada.&lt;/li&gt;
+deuda al empleado (cuenta 465) y la factura queda pagada. En una compra
+con &lt;strong&gt;A favor de&lt;/strong&gt; ocurre lo mismo al confirmar su factura.&lt;/li&gt;
 &lt;li&gt;Cuando todas las facturas están confirmadas, el gasto de los tickets
 propone como importe el total declarado menos las facturas. Revísalo,
 apruébalo y contabilízalo desde &lt;strong&gt;Gasto&lt;/strong&gt;.&lt;/li&gt;
@@ -3064,8 +3077,9 @@ Enviar Borrador, Fecha, Importe (sin IVA), Concepto y Comentario.&lt;/li&gt;
 &lt;li&gt;&lt;strong&gt;Gasto&lt;/strong&gt;: Tipo, Compañía (el proyecto), Factura (PDF)
 y ¿Es mas de 10000€?. En una &lt;strong&gt;liquidación de gastos&lt;/strong&gt;:
 Importe total adelantado, Gastos (tickets) y Facturas a nombre de AICIA;
-el reembolso se hace a quien figura como solicitante, así que la
-liquidación de un empleado debe crearla él mismo.&lt;/li&gt;
+el reembolso se hace al empleado indicado en &lt;strong&gt;A favor de&lt;/strong&gt; o, si
+se deja vacío, al solicitante. En las compras, &lt;strong&gt;A favor de&lt;/strong&gt; es
+opcional: vacío, se paga al proveedor.&lt;/li&gt;
 &lt;li&gt;&lt;strong&gt;Proyecto&lt;/strong&gt;: nuevo (Compañía, Grupo, Miembros, Client,
 Nombre, fechas, Contrato firmado y Ficha de Alta) o cierre.&lt;/li&gt;
 &lt;/ul&gt;

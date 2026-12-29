@@ -9,6 +9,7 @@
                     <field name="user_id"/>
                     <field name="project" string="Proyecto"/>
                     <field name="type"/>
+                    <field name="beneficiary_employee_id" optional="show"/>
                     <field name="status"/>
                     <field name="is_more"/>
                     <field name="create_date" string="Fecha de creación"/>
@@ -29,11 +30,12 @@
                 <search string="Gastos">
                     <field name="user_id" string="Usuario"/>
                     <field name="project" string="Proyecto"/>
+                    <field name="beneficiary_employee_id"/>
                     <field name="type"/>
                     <field name="status"/>
                     <separator/>
                     <filter string="Pendiente de reembolsar" name="pending_reimburse"
-                            domain="[('type', '=', 'liquidacion_gastos'), ('liquidation_pending_amount', '!=', 0)]"/>
+                            domain="[('liquidation_pending_amount', '!=', 0)]"/>
                     <filter string="Con importe reembolsado" name="with_reimbursed"
                             domain="[('liquidation_paid_amount', '!=', 0)]"/>
                     <filter string="Con diferencia sin justificar" name="with_difference"
@@ -42,6 +44,7 @@
                             domain="[('type', '=', 'liquidacion_gastos')]"/>
                     <group>
                         <filter string="Usuario" name="group_user" context="{'group_by': 'user_id'}"/>
+                        <filter string="A favor de" name="group_beneficiary" context="{'group_by': 'beneficiary_employee_id'}"/>
                         <filter string="Proyecto" name="group_project" context="{'group_by': 'project'}"/>
                         <filter string="Tipo" name="group_type" context="{'group_by': 'type'}"/>
                         <filter string="Estado" name="group_status" context="{'group_by': 'status'}"/>
@@ -124,14 +127,14 @@
                                 groups="portal_requests.group_intern_partner_responsible,portal_requests.group_personnel_purchase_responsible"
                                 invisible="not show_mark_paid_button"
                                 />
-                        <!-- Reembolso de la liquidación de gastos (Contabilidad) -->
+                        <!-- Reembolso de lo adelantado por el empleado (Contabilidad) -->
                         <field name="is_reimbursed" invisible="1"/>
                         <button name="action_register_employee_payment"
                                 string="Reembolsar al empleado"
                                 type="object"
                                 class="btn-primary"
                                 groups="account.group_account_invoice"
-                                invisible="type != 'liquidacion_gastos' or status != 'approve' or is_reimbursed"
+                                invisible="status != 'approve' or is_reimbursed or (type != 'liquidacion_gastos' and not liquidation_pending_amount)"
                                 />
                     </header>
                     <sheet>
@@ -156,6 +159,12 @@
                                 <field name="type"/>
                                 <field name="project" string="Proyecto"/>
                                 <field name="user_id"/>
+                                <field name="allowed_beneficiary_ids" invisible="1"/>
+                                <field name="beneficiary_employee_id"
+                                    domain="[('id', 'in', allowed_beneficiary_ids)]"
+                                    options="{'no_create': True, 'no_open': True}"
+                                    readonly="status == 'approve'"
+                                    invisible="type not in ('liquidacion_gastos', 'bienes_servicios', 'material_inventariable')"/>
                                 <field name="is_more" string="¿Es más de 10.000€?"/>
                                 <field name="inmovilizado_account_id" widget="many2one"
                                     invisible="type != 'material_inventariable'"

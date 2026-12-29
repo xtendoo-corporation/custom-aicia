@@ -9,6 +9,7 @@ from odoo.tests import TransactionCase, tagged
 from odoo.addons.portal_requests.controllers.portal_main import (
     PortalRequestsCustomerPortal,
 )
+from odoo.addons.portal_requests.tests.common import ensure_employee_debt_account
 
 
 @tagged("post_install", "-at_install")
@@ -213,6 +214,7 @@ class TestPortalCash(TransactionCase):
         self.assertEqual(approval_type.count_unapproved, 1)
 
     def _employee_reimbursement(self, no_entry=False):
+        ensure_employee_debt_account(self.env)
         vendor = self.env["res.partner"].create({"name": "Cash employee vendor"})
         employee = self.env["hr.employee"].create(
             {
