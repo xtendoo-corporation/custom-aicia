@@ -85,7 +85,7 @@ class PortalHrExpensiveRequestController(Controller):
     @route('/portal/hr_expensive_request/submit', type='http', auth='user', website=True, methods=['POST'])
     def hr_expensive_request_submit(self, **post):
         expensive_type = post.get('expensive_type')
-        user_id = post.get('user_id')
+        user_id = int(post.get('user_id'))
         status = 'approved_by_boss_group'
         project = int(post.get('company_id'))
         work_group_id = request.env['account.analytic.account'].sudo().browse(project).work_group_id
