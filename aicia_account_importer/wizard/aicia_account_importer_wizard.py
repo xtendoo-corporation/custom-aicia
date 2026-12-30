@@ -1147,9 +1147,16 @@ class AiciaAccountImporterWizard(models.TransientModel):
         optional = set(columns) - {"id"}
         c = self._column_indexes(ws, columns, SHEET_PROYECTOS, optional=optional)
         projects = {}
+        general_departments = set()
         for row in ws.iter_rows(min_row=2, values_only=True):
             code = self._project_code(self._cell(row, c["id"]))
-            if code is None or code in projects:
+            if code is None:
+                continue
+            # El proyecto general se repite una vez por departamento: se anotan
+            # todos, porque cada equipo tiene su propia cuenta general.
+            if code == GENERAL_PROJECT_CODE and c["department"] is not None:
+                general_departments.add(self._project_code(self._cell(row, c["department"])))
+            if code in projects:
                 continue
             values = {"name": str(self._cell(row, c["name"]) or "").strip()}
             if c["department"] is not None:
@@ -1173,6 +1180,8 @@ class AiciaAccountImporterWizard(models.TransientModel):
                 if c[key] is not None:
                     values[key] = self._cents_to_euros(self._cell(row, c[key]))
             projects[code] = values
+        if general_departments:
+            projects[GENERAL_PROJECT_CODE]["general_departments"] = general_departments
         return projects
 
     def _parse_project_bosses(self, ws):
@@ -1555,6 +1564,9 @@ class AiciaAccountImporterWizard(models.TransientModel):
         _update_projects). Devuelve las cuentas creadas.
         """
         created = self._create_missing_projects(projects, activity_log)
+        general = (projects or {}).get(GENERAL_PROJECT_CODE, {})
+        created |= self._create_team_general_accounts(
+            general.get("general_departments", set()), activity_log)
         self._update_projects(projects, bosses, memories, activity_log)
         return created
 
@@ -1606,6 +1618,51 @@ class AiciaAccountImporterWizard(models.TransientModel):
             "info",
             _("%d cuentas analíticas creadas desde la hoja Proyectos.") % len(created),
         )
+        return created
+
+    def _create_team_general_accounts(self, departments, activity_log=None):
+        """Cuenta general de cada equipo: «<grupo> – CUENTA GENERAL».
+
+        Lleva la referencia 0-<ID_Departamento> y el grupo de trabajo, para que
+        la vea su Jefe de Equipo. Los apuntes del proyecto 0 siguen en la cuenta
+        general de AICIA (referencia 0). El departamento 0 es la propia AICIA y
+        los departamentos sin grupo de trabajo se omiten. Devuelve las creadas.
+        """
+        Analytic = self.env["account.analytic.account"]
+        codes = {
+            WORK_GROUP_CODE_PREFIX + department: f"{GENERAL_PROJECT_CODE}-{department}"
+            for department in departments
+            if department and department != GENERAL_PROJECT_CODE
+        }
+        if not codes:
+            return Analytic.browse()
+        existing = set(
+            Analytic.with_context(active_test=False)
+            .search([("code", "in", list(codes.values()))])
+            .mapped("code")
+        )
+        groups = self.env["portal.work.group"].search([("code", "in", list(codes))], order="id")
+        plan = (
+            Analytic.search([("code", "!=", False)], order="id", limit=1).plan_id
+            or self.env["account.analytic.plan"].search([], order="id", limit=1)
+        )
+        values = [
+            {
+                "code": codes[group.code],
+                "name": f"{group.name} – CUENTA GENERAL",
+                "work_group_id": group.id,
+                "plan_id": plan.id,
+                "company_id": self.env.company.id,
+            }
+            for group in groups
+            if codes[group.code] not in existing
+        ]
+        if not values:
+            return Analytic.browse()
+        created = Analytic.create(values)
+        self._append_import_activity(
+            activity_log, "info",
+            _("%d cuentas generales de equipo creadas.") % len(created))
         return created
 
     def _update_projects(self, projects, bosses=None, memories=None, activity_log=None):

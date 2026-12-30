@@ -19,6 +19,15 @@
                         </a>
                     </div>
 
+                    <div class="btn-group mb-3">
+                        <t t-foreach="searchbar_filters" t-as="option">
+                            <a t-att-href="default_url + '?' + keep_query('*', filterby=option)"
+                               t-attf-class="btn btn-sm btn-#{filterby == option and 'primary' or 'light'}">
+                                <span t-esc="searchbar_filters[option]['label']"/>
+                            </a>
+                        </t>
+                    </div>
+                    
                     <div class="portal-project-searchbar-wrapper mb-4">
                         <div class="portal-project-searchbar d-flex flex-column flex-lg-row justify-content-center align-items-stretch align-items-lg-center gap-2">
                             <div class="btn-group portal-project-groupby">
@@ -65,7 +74,7 @@
                             <tr class="active">
 <!--                            <th>Código</th>-->
                                 <th>Nombre del Proyecto</th>
-                                <th>Cliente</th>
+                                <th>Referencia</th>
                                 <th t-if="not hide_financials">Saldo</th>
                                 <th>Estado</th>
                             </tr>
@@ -90,13 +99,13 @@
                                             </a>
                                         </td>
                                         <td>
-                                            <span t-esc="project.partner_id.name if project.partner_id else '-'"/>
+                                            <span t-esc="project.code or '-'"/>
                                         </td>
                                         <td t-if="not hide_financials">
                                             <span t-esc="project.balance" t-options='{"widget": "monetary", "display_currency": project.currency_id or request.env.company.currency_id}'/>
                                         </td>
                                         <td>
-                                            <span t-if="project.active" class="badge bg-success">Activo</span>
+                                            <span t-if="project.id in active_project_ids" class="badge bg-success">Activo</span>
                                             <span t-else="" class="badge bg-secondary">Inactivo</span>
                                         </td>
                                     </tr>
@@ -147,7 +156,7 @@
                                             <i class="fa fa-list me-1"></i>
                                             Ver Movimientos
                                         </a>
-                                        <a t-attf-href="/my/analytic_projects/#{project.id}/invoices_list" class="btn btn-light btn-sm">
+                                        <a t-if="not hide_financials" t-attf-href="/my/analytic_projects/#{project.id}/invoices_list" class="btn btn-light btn-sm">
                                             <i class="fa fa-file-invoice me-1"></i>
                                             Ver Facturas Asociadas
                                         </a>
@@ -183,13 +192,21 @@
                                                 <p><span t-esc="project.responsible_id.name if project.responsible_id else '-'"/></p>
                                             </div>
                                             <div class="mb-3">
+                                                <strong>Miembros:</strong>
+                                                <p><span t-esc="', '.join(project.member_ids.mapped('name')) or '-'"/></p>
+                                            </div>
+                                            <div class="mb-3" t-if="project.free_roles">
+                                                <strong>Aprobador de gastos:</strong>
+                                                <p><span t-esc="project.approver_id.name or '-'"/></p>
+                                            </div>
+                                            <div class="mb-3">
                                                 <strong>Grupo de Trabajo:</strong>
                                                 <p><span t-esc="project.work_group_id.name if project.work_group_id else '-'"/></p>
                                             </div>
                                             <div class="mb-3">
                                                 <strong>Estado:</strong>
                                                 <p>
-                                                    <span t-if="project.active" class="badge bg-success">Activo</span>
+                                                    <span t-if="is_active_project" class="badge bg-success">Activo</span>
                                                     <span t-else="" class="badge bg-secondary">Inactivo</span>
                                                 </p>
                                             </div>

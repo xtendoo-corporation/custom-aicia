@@ -28,10 +28,16 @@ class AccountAnalyticAccountInherit(models.Model):
     work_group_boss_id = fields.Many2one('res.users', string='Jefe de Equipo', related='work_group_id.equip_boss', store=True)
     work_group_administrative_id = fields.Many2one('res.users', string='Administrativo', related='work_group_id.administrative_id', store=True)
 
-    @api.depends('work_group_id')
+    @api.depends('work_group_id', 'work_group_id.free_roles')
     def _compute_responsible_domain(self):
+        employee_users = None
         for record in self:
-            if record.work_group_id:
+            if record.work_group_id.free_roles:
+                if employee_users is None:
+                    employee_users = self.env['hr.employee'].sudo().search(
+                        [('user_id', '!=', False)]).user_id
+                record.responsible_domain = employee_users.ids
+            elif record.work_group_id:
                 record.responsible_domain = record.work_group_id.user_ids.ids
             else:
                 record.responsible_domain = []
@@ -46,6 +52,13 @@ class AccountAnalyticAccountInherit(models.Model):
         string='Miembros del Proyecto',
         domain="[('id', 'in', responsible_domain)]",
     )
+
+    free_roles = fields.Boolean(related='work_group_id.free_roles')
+    approver_id = fields.Many2one(
+        'res.users', string='Aprobador de gastos', tracking=True,
+        domain="[('id', 'in', responsible_domain)]",
+        help='Aprueba el primer paso de las solicitudes de gasto del proyecto en lugar '
+             'del Jefe de Equipo. Solo en grupos con asignación libre de roles.')
 
     user_can_edit = fields.Boolean(string='User Can Edit', compute='_compute_user_can_edit')
     presupuesto = fields.Float(string='Presupuesto AICIA', tracking=True)
@@ -76,7 +89,7 @@ class AccountAnalyticAccountInherit(models.Model):
         """
         if self.env['portal.work.group']._sees_all_work_groups(user):
             return []
-        domain = [('responsible_id', '=', user.id)]
+        domain = ['|', ('responsible_id', '=', user.id), ('approver_id', '=', user.id)]
         is_boss = user.has_group('portal_requests.group_equip_boss') and not user.has_group(
             'portal_requests.group_administrative'
         )

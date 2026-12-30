@@ -1,4 +1,4 @@
-from odoo import http
+from odoo import fields, http
 from odoo.addons.portal.controllers.portal import CustomerPortal
 from odoo.addons.portal.controllers.portal import pager as portal_pager
 from odoo.http import request, route
@@ -71,13 +71,14 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         """
         if request.env['portal.work.group']._sees_all_work_groups(user):
             return []  # Admin y Secretaria ven todos los proyectos
-        domain = [('responsible_id', '=', user.id)]
+        own = ['|', ('responsible_id', '=', user.id), ('approver_id', '=', user.id)]
+        domain = own
         if user.has_group('portal_requests.group_equip_boss'):
             boss_group_ids = request.env['portal.work.group'].sudo().search(
                 request.env['portal.work.group']._boss_or_administrative_domain(user)
             ).ids
             if boss_group_ids:
-                domain = ['|', ('responsible_id', '=', user.id), ('work_group_id', 'in', boss_group_ids)]
+                domain = ['|'] + own + [('work_group_id', 'in', boss_group_ids)]
         return domain
 
     def _team_work_groups(self, user):
@@ -93,7 +94,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
     def _can_access_expense(self, expense, user):
         """El solicitante, o el Jefe de Equipo/Administrativo del grupo de
         trabajo del proyecto del gasto."""
-        if expense.user_id == user:
+        if expense.user_id == user or expense.sudo().equip_boss == user:
             return True
         return bool(expense.work_group_id) and expense.work_group_id in self._team_work_groups(user)
 
@@ -580,12 +581,16 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         if team_groups:
             expenses = request.env['portal.hr.expensive.request'].sudo().search([
                 '|',
+                '|',
                 ('user_id', '=', user.id),
+                ('equip_boss', '=', user.id),
                 ('work_group_id', 'in', team_groups.ids),
             ], order='create_date desc')
         else:
-            expenses = request.env['portal.hr.expensive.request'].search([
-                ('user_id', '=', user.id)
+            expenses = request.env['portal.hr.expensive.request'].sudo().search([
+                '|',
+                ('user_id', '=', user.id),
+                ('equip_boss', '=', user.id),
             ], order='create_date desc')
 
         if filterby != 'all':
@@ -648,8 +653,13 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             'filterby': filterby,
         }
 
+    def _analytic_project_is_active(self, project):
+        """Archivado o con la fecha de baja ya pasada: inactivo."""
+        baja = project.fecha_baja
+        return project.active and not (baja and baja < fields.Date.context_today(project))
+
     def _analytic_project_state_label(self, project):
-        return 'Activo' if project.active else 'Inactivo'
+        return 'Activo' if self._analytic_project_is_active(project) else 'Inactivo'
 
     def _analytic_project_balance_label(self, project):
         amount = project.balance or 0.0
@@ -658,11 +668,13 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         symbol = currency.symbol if currency and currency.symbol else '€'
         return f'{spanish_amount} {symbol}'
 
-    def _get_analytic_project_listing_values(self, user, search=None, search_in='all', groupby='none'):
+    def _get_analytic_project_listing_values(self, user, search=None, search_in='all', groupby='none',
+                                             filterby='active'):
         """Construye una única fuente de verdad para render y exportación."""
         searchbar_inputs = {
             'all': {'input': 'all', 'label': 'Buscar en todo'},
             'name': {'input': 'name', 'label': 'Nombre del Proyecto'},
+            'code': {'input': 'code', 'label': 'Referencia'},
             'partner': {'input': 'partner', 'label': 'Cliente'},
             'responsible': {'input': 'responsible', 'label': 'Responsable'},
             'work_group': {'input': 'work_group', 'label': 'Grupo de Trabajo'},
@@ -680,9 +692,24 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         if groupby not in searchbar_groupby:
             groupby = 'none'
 
-        domain = self._get_accessible_analytic_project_domain(user)
+        searchbar_filters = {
+            'active': {'input': 'active', 'label': 'Activos'},
+            'inactive': {'input': 'inactive', 'label': 'Inactivos'},
+            'all': {'input': 'all', 'label': 'Todos'},
+        }
+        if filterby not in searchbar_filters:
+            filterby = 'active'
+
+        domain = list(self._get_accessible_analytic_project_domain(user))
+        today = fields.Date.context_today(request.env.user)
+        if filterby == 'active':
+            domain += [('active', '=', True), '|', ('fecha_baja', '=', False), ('fecha_baja', '>=', today)]
+        elif filterby == 'inactive':
+            domain += ['|', ('active', '=', False), ('fecha_baja', '<', today)]
         if search:
-            if search_in == 'name':
+            if search_in == 'code':
+                domain += [('code', 'ilike', search)]
+            elif search_in == 'name':
                 domain += [('name', 'ilike', search)]
             elif search_in == 'partner':
                 domain += [('partner_id.name', 'ilike', search)]
@@ -692,17 +719,18 @@ class PortalRequestsCustomerPortal(CustomerPortal):
                 domain += [('work_group_id.name', 'ilike', search)]
             else:
                 domain += [
-                    '|', '|', '|',
+                    '|', '|', '|', '|',
+                    ('code', 'ilike', search),
                     ('name', 'ilike', search),
                     ('partner_id.name', 'ilike', search),
                     ('responsible_id.name', 'ilike', search),
                     ('work_group_id.name', 'ilike', search),
                 ]
 
-        projects = request.env['account.analytic.account'].search(
-            domain,
-            order='name asc'
-        )
+        Analytic = request.env['account.analytic.account']
+        if filterby != 'active':
+            Analytic = Analytic.with_context(active_test=False)
+        projects = Analytic.search(domain, order='name asc')
 
         projects_sudo = projects.sudo()
         if groupby == 'none':
@@ -730,6 +758,10 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             'project_groups': project_groups,
             'searchbar_inputs': searchbar_inputs,
             'searchbar_groupby': searchbar_groupby,
+            'searchbar_filters': searchbar_filters,
+            'filterby': filterby,
+            'active_project_ids': {
+                project.id for project in projects_sudo if self._analytic_project_is_active(project)},
             'search_in': search_in,
             'search': search,
             'groupby': groupby,
@@ -1239,7 +1271,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         obligatorio (mismo efecto que el asistente de rechazo del backend)."""
         expense = request.env['portal.hr.expensive.request'].sudo().browse(expense_id)
         if (not expense.exists() or expense.status != 'approved_by_boss_group'
-                or not expense.work_group_id._is_equip_boss_step_approver(request.env.user)):
+                or not expense._is_first_step_approver(request.env.user)):
             return request.redirect('/my')
         reason = (reason or '').strip()
         if not reason:
@@ -1783,6 +1815,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             search=search,
             search_in=search_in,
             groupby=groupby,
+            filterby=filterby or 'active',
         )
         values.update({
             'page_name': 'analytic_project',
@@ -1792,19 +1825,20 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         return request.render("portal_requests.portal_my_projects", values)
 
     @http.route(['/my/analytic_projects/export'], type='http', auth="user", website=True)
-    def portal_my_projects_export(self, search=None, search_in='all', groupby='none', **kw):
+    def portal_my_projects_export(self, search=None, search_in='all', groupby='none', filterby='active', **kw):
         """Exporta a CSV los proyectos visibles en portal, compatible con Excel."""
         values = self._get_analytic_project_listing_values(
             request.env.user,
             search=search,
             search_in=search_in,
             groupby=groupby,
+            filterby=filterby,
         )
 
         hide_financials = values['hide_financials']
         output = io.StringIO()
         writer = csv.writer(output, delimiter=';')
-        header = ['Nombre del Proyecto', 'Cliente']
+        header = ['Nombre del Proyecto', 'Referencia']
         if not hide_financials:
             header.append('Saldo')
         header.append('Estado')
@@ -1814,7 +1848,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             if values['groupby'] != 'none':
                 writer.writerow([f"Grupo: {project_group['label']}", ''] + ([''] if not hide_financials else []) + [''])
             for project in project_group['projects']:
-                row = [project.name or '', project.partner_id.name or '']
+                row = [project.name or '', project.code or '']
                 if not hide_financials:
                     row.append(self._analytic_project_balance_label(project))
                 row.append(self._analytic_project_state_label(project))
@@ -2042,7 +2076,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             [('id', '=', project_id)] + self._get_accessible_analytic_project_domain(request.env.user),
             limit=1
         )
-        if not project:
+        if not project or self._hide_project_financials(request.env.user):
             return request.redirect('/my')
         values = self._get_project_invoice_listing_values(
             project,
@@ -2065,7 +2099,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             [('id', '=', project_id)] + self._get_accessible_analytic_project_domain(request.env.user),
             limit=1
         )
-        if not project:
+        if not project or self._hide_project_financials(request.env.user):
             return request.redirect('/my')
 
         values = self._get_project_invoice_listing_values(
@@ -2122,7 +2156,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         )
 
         # Si no existe o no es el responsable, redirigir
-        if not project:
+        if not project or self._hide_project_financials(request.env.user):
             return request.redirect('/my')
 
         # Obtener la factura con sudo (ya que el usuario portal no tiene acceso directo)
@@ -2168,7 +2202,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             limit=1
         )
 
-        if not project:
+        if not project or self._hide_project_financials(request.env.user):
             return request.redirect('/my')
 
         invoice = request.env['account.move'].sudo().browse(invoice_id)
@@ -2199,7 +2233,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             limit=1
         )
 
-        if not project:
+        if not project or self._hide_project_financials(request.env.user):
             return request.redirect('/my')
 
         invoice = request.env['account.move'].sudo().browse(invoice_id)
@@ -2253,7 +2287,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             limit=1
         )
 
-        if not project:
+        if not project or self._hide_project_financials(request.env.user):
             return request.redirect('/my')
 
         invoice = request.env['account.move'].sudo().browse(invoice_id)
@@ -2347,7 +2381,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         )
 
         # Si no existe o no es el responsable, redirigir
-        if not project:
+        if not project or self._hide_project_financials(request.env.user):
             return request.redirect('/my')
 
         # Obtener la factura con sudo

@@ -4,7 +4,7 @@
     "name": "AICIA - Importador de Apuntes Contables",
     "author": "Xtendoo",
     "category": "Accounting",
-    "version": "19.0.3.4.0",
+    "version": "19.0.3.5.0",
     "depends": [
         "account",
         "aicia_account_menu",

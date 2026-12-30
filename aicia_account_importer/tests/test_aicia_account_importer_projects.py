@@ -129,6 +129,25 @@ class TestAiciaAccountImporterProjects(TransactionCase):
         self.assertFalse(projects["0"]["observaciones"])
         self.assertFalse(projects["0"]["sujeto_convenio"])
 
+    def test_each_team_gets_its_general_account_once(self):
+        group = self.env["portal.work.group"].create({"name": "98-PRUEBAS", "code": "ET-98"})
+        projects = self._projects([
+            project_row(0, "CUENTA GENERAL", department=0),
+            project_row(0, "CUENTA GENERAL", department=98),
+            project_row(0, "CUENTA GENERAL", department=97),
+        ])
+
+        self.wizard._load_projects(projects)
+        self.wizard._load_projects(projects)
+
+        account = self._search("0-98")
+        self.assertEqual(len(account), 1)
+        self.assertEqual(account.name, "98-PRUEBAS – CUENTA GENERAL")
+        self.assertEqual(account.work_group_id, group)
+        # Sin grupo de trabajo, o de la propia AICIA, no se crea cuenta.
+        self.assertFalse(self._search("0-97"))
+        self.assertFalse(self._search("0-0"))
+
     def test_parse_projects_only_needs_the_project_id(self):
         sheet = self._sheet(["ID_Proyecto"], [[9801]])
 

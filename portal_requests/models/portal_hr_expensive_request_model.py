@@ -30,7 +30,9 @@ class PortalHrExpensiveRequest(models.Model):
     project = fields.Many2one('account.analytic.account', string='Project', required=True)
     work_group_id = fields.Many2one('portal.work.group', related='project.work_group_id', string='Grupo de Trabajo',
                                     store=True)
-    equip_boss = fields.Many2one('res.users', related='work_group_id.equip_boss', string='Jefe de Equipo', store=True)
+    # Quien aprueba el primer paso: el aprobador del proyecto, si el grupo
+    # permite la asignación libre de roles, o el Jefe de Equipo.
+    equip_boss = fields.Many2one('res.users', compute='_compute_equip_boss', string='Jefe de Equipo', store=True)
     status = fields.Selection([('to_revise', 'Volver a revisar'),
                                ('approved_by_boss_group', 'Aprobación del Jefe de Equipo'),
                                ('approved_purchase_responsible', 'Aprobación del Responsable de proveedores'),
@@ -247,7 +249,23 @@ class PortalHrExpensiveRequest(models.Model):
         store=False,
     )
 
-    @api.depends('status')
+    @api.depends('project.approver_id', 'work_group_id.equip_boss', 'work_group_id.free_roles')
+    def _compute_equip_boss(self):
+        for record in self:
+            record.equip_boss = record._project_approver() or record.work_group_id.equip_boss
+
+    def _project_approver(self):
+        self.ensure_one()
+        return self.project.approver_id if self.work_group_id.free_roles else self.env['res.users']
+
+    def _is_first_step_approver(self, user):
+        self.ensure_one()
+        approver = self.sudo()._project_approver()
+        if approver:
+            return user == approver or user.has_group('portal_requests.group_aicia_admin')
+        return self.work_group_id._is_equip_boss_step_approver(user)
+
+    @api.depends('status', 'equip_boss')
     @api.depends_context('uid')
     def _compute_show_approve_button(self):
         """En cada etapa puede aprobar quien tenga el grupo correspondiente,
@@ -257,7 +275,7 @@ class PortalHrExpensiveRequest(models.Model):
         user = self.env.user
         for rec in self:
             if rec.status == 'approved_by_boss_group':
-                rec.show_approve_button = rec.work_group_id._is_equip_boss_step_approver(user)
+                rec.show_approve_button = rec._is_first_step_approver(user)
             elif rec.status == 'approved_purchase_responsible':
                 rec.show_approve_button = rec._can_approve_expense_step(
                     rec._second_approver_group_xmlid()
@@ -364,7 +382,7 @@ class PortalHrExpensiveRequest(models.Model):
 
     def action_approve(self):
         self.ensure_one()
-        if self.status == 'approved_by_boss_group' and self.work_group_id._is_equip_boss_step_approver(self.env.user):
+        if self.status == 'approved_by_boss_group' and self._is_first_step_approver(self.env.user):
             self.status = 'approved_purchase_responsible'
             user_to_notify = self.env['res.users'].sudo().search(
                 [('group_ids', 'in', self.env.ref(self._second_approver_group_xmlid()).id)])
@@ -404,7 +422,7 @@ class PortalHrExpensiveRequest(models.Model):
                 user_to_notify = self.env['res.users'].sudo().search([('group_ids', 'in', self.env.ref(self._second_approver_group_xmlid()).id)])
                 self.status = 'approved_purchase_responsible'
             else:
-                user_to_notify = [self.work_group_id.equip_boss]
+                user_to_notify = [self.equip_boss]
                 self.status = 'approved_by_boss_group'
             self._send_purchase_request_mail('to_revise', user_to_notify, self.user_id.name, self.project.name)
             return self.show_notificacion("¡Nueva Revision!",

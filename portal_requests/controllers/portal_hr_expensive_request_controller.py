@@ -88,8 +88,10 @@ class PortalHrExpensiveRequestController(Controller):
         user_id = int(post.get('user_id'))
         status = 'approved_by_boss_group'
         project = int(post.get('company_id'))
-        work_group_id = request.env['account.analytic.account'].sudo().browse(project).work_group_id
-        user_to_notify = [work_group_id.equip_boss]
+        analytic = request.env['account.analytic.account'].sudo().browse(project)
+        work_group_id = analytic.work_group_id
+        first_approver = (work_group_id.free_roles and analytic.approver_id) or work_group_id.equip_boss
+        user_to_notify = [first_approver]
         user_name = request.env['res.users'].sudo().browse(int(user_id)).name
         company_name = request.env['account.analytic.account'].sudo().browse(project).name
         is_more = post.get('is_more')
@@ -138,7 +140,7 @@ class PortalHrExpensiveRequestController(Controller):
         # aprobación del Jefe de Equipo: solo el propio Jefe de Equipo
         # solicita directamente al Responsable de Compras (o de
         # Clientes/Becarios para gratificaciones).
-        if int(requester.id) == int(work_group_id.equip_boss.id):
+        if requester.id == first_approver.id:
             status = 'approved_purchase_responsible'
             # Usar sudo para evitar error de permisos al acceder a grupos desde portal
             group_xmlid = (

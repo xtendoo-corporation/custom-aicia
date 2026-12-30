@@ -34,6 +34,8 @@
                 <field name="responsible_domain" invisible="1"/>
                 <field name="responsible_id" readonly="not user_can_edit"/>
                 <field name="member_ids" widget="many2many_tags" readonly="not user_can_edit"/>
+                <field name="free_roles" invisible="1"/>
+                <field name="approver_id" readonly="not user_can_edit" invisible="not free_roles"/>
             </xpath>
             <xpath expr="//notebook" position="inside">
                 <page string="Datos del proyecto" name="aicia_project_data">

@@ -15,6 +15,11 @@ class WorkGroup(models.Model):
         string='Usuarios'
     )
 
+    free_roles = fields.Boolean(
+        string='Asignación libre de roles',
+        help='En sus proyectos se puede elegir a cualquier empleado como responsable, '
+             'miembro o aprobador de gastos.')
+
     equip_boss_domain = fields.Many2many('res.users', compute='_compute_equip_boss_domain')
 
 

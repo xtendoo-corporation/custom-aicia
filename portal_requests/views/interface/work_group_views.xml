@@ -37,6 +37,7 @@
                                 <group>
                                     <field name="equip_boss" string="Jefe de equipo" domain="[('id', 'in', equip_boss_domain)]"/>
                                     <field name="administrative_id" string="Administrativo" domain="[('id', 'in', administrative_domain)]"/>
+                                    <field name="free_roles"/>
                                 </group>
                             </page>
                         </notebook>
