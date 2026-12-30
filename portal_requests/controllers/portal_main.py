@@ -817,6 +817,19 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         symbol = currency.symbol if currency and currency.symbol else '€'
         return f'{spanish_amount} {symbol}'
 
+    def _project_has_invoice(self, project, invoice):
+        """True si la factura es del proyecto, con el criterio del listado: una
+        factura o abono no cancelado con alguna línea imputada a él."""
+        invoice = invoice.sudo().exists()
+        if (not invoice or invoice.state == 'cancel'
+                or invoice.move_type not in ('out_invoice', 'out_refund', 'in_invoice', 'in_refund')):
+            return False
+        return any(
+            str(project.id) in key.split(',')
+            for line in invoice.line_ids
+            for key in (line.analytic_distribution or {})
+        )
+
     def _get_project_invoice_listing_values(self, project, search=None, search_in='all', groupby='none', filterby='all'):
         """Construye una única fuente de verdad para render y exportación de facturas de proyecto."""
         invoice_lines = request.env['account.move.line'].sudo().search([
@@ -2163,7 +2176,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         invoice = request.env['account.move'].sudo().browse(invoice_id)
 
         # Si la factura no existe, redirigir al listado
-        if not invoice.exists():
+        if not self._project_has_invoice(project, invoice):
             return request.redirect(f'/my/analytic_projects/{project_id}/invoices_list')
         attachments = request.env['ir.attachment'].sudo().search([
             ('res_model', '=', 'account.move'),
@@ -2207,7 +2220,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
 
         invoice = request.env['account.move'].sudo().browse(invoice_id)
 
-        if not invoice.exists():
+        if not self._project_has_invoice(project, invoice):
             return request.redirect(f'/my/analytic_projects/{project_id}/invoices_list')
 
         values = self._get_project_invoice_payment_listing_values(
@@ -2237,7 +2250,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             return request.redirect('/my')
 
         invoice = request.env['account.move'].sudo().browse(invoice_id)
-        if not invoice.exists():
+        if not self._project_has_invoice(project, invoice):
             return request.redirect(f'/my/analytic_projects/{project_id}/invoices_list')
 
         values = self._get_project_invoice_payment_listing_values(
@@ -2291,7 +2304,7 @@ class PortalRequestsCustomerPortal(CustomerPortal):
             return request.redirect('/my')
 
         invoice = request.env['account.move'].sudo().browse(invoice_id)
-        if not invoice.exists():
+        if not self._project_has_invoice(project, invoice):
             return request.redirect(f'/my/analytic_projects/{project_id}/invoices_list')
 
         payment = request.env['account.payment'].sudo().browse(payment_id)
@@ -2386,6 +2399,8 @@ class PortalRequestsCustomerPortal(CustomerPortal):
 
         # Obtener la factura con sudo
         invoice = request.env['account.move'].sudo().browse(invoice_id)
+        if not self._project_has_invoice(project, invoice):
+            return request.redirect(f'/my/analytic_projects/{project_id}/invoices_list')
 
         # Publicar el mensaje
         if message and message.strip():
