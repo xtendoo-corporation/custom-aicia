@@ -657,10 +657,14 @@
                     </div>
 
                     <!-- Mensaje de éxito -->
-                    <t t-if="success_message">
+                    <div t-if="success_message == 'invalid_file'" class="alert alert-danger" role="alert">
+                        No se ha adjuntado el archivo: debe ser un PDF de 10 MB como máximo.
+                    </div>
+                    <t t-if="success_message and success_message != 'invalid_file'">
                         <div class="alert alert-success alert-dismissible fade show" role="alert">
                             <strong>¡Éxito!</strong>
                             <span t-if="success_message == 'message_posted'">Tu mensaje ha sido enviado correctamente.</span>
+                            <span t-if="success_message == 'attachment_uploaded'">El archivo se ha adjuntado a la factura.</span>
                             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
                         </div>
                     </t>
@@ -798,7 +802,7 @@
                             </div>
                             <div class="card-body">
                                 <!-- Formulario de subida de adjunto -->
-                                <form method="POST" enctype="multipart/form-data" t-attf-action="/my/invoices/#{invoice.id}/add_attachment" class="mb-3">
+                                <form method="POST" enctype="multipart/form-data" t-attf-action="/my/analytic_projects/#{project.id}/invoices_list/#{invoice.id}/upload" class="mb-3">
                                     <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
                                     <div class="input-group">
                                         <input type="file" name="attachment" class="form-control" accept="application/pdf" required="required"/>

@@ -274,7 +274,7 @@
                             </div>
                             <div class="card-body">
                                 <!-- Formulario de subida de adjunto -->
-                                <form method="POST" enctype="multipart/form-data" t-attf-action="/my/invoices/#{invoice.id}/add_attachment" class="mb-3">
+                                <form method="POST" enctype="multipart/form-data" t-attf-action="/my/invoices/#{invoice_request.id}/view_invoice/upload" class="mb-3">
                                     <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
                                     <div class="input-group">
                                         <input type="file" name="attachment" class="form-control" accept="application/pdf" required="required"/>

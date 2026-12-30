@@ -2384,6 +2384,48 @@ class PortalRequestsCustomerPortal(CustomerPortal):
         })
         return request.redirect(f'/my/analytic_projects/<int:project_id>/invoices_list/<int:invoice_id>?success=attachment_uploaded')
 
+    def _attach_pdf_to_invoice(self, invoice):
+        """Guarda en la factura el PDF del formulario. False si no es válido."""
+        file_storage = request.httprequest.files.get('attachment')
+        if not file_storage or not file_storage.filename or not is_pdf(file_storage):
+            return False
+        data = file_storage.read()
+        if not data or len(data) > 10 * 1024 * 1024:
+            return False
+        request.env['ir.attachment'].sudo().create({
+            'name': file_storage.filename,
+            'datas': base64.b64encode(data),
+            'res_model': 'account.move',
+            'res_id': invoice.id,
+            'mimetype': 'application/pdf',
+        })
+        return True
+
+    @http.route(['/my/analytic_projects/<int:project_id>/invoices_list/<int:invoice_id>/upload'], type='http', auth="user", website=True, methods=['POST'], csrf=True)
+    def portal_project_invoice_upload(self, project_id, invoice_id, **post):
+        """Adjunta un PDF a una factura desde su detalle en el proyecto."""
+        project = request.env['account.analytic.account'].search(
+            [('id', '=', project_id)] + self._get_accessible_analytic_project_domain(request.env.user),
+            limit=1
+        )
+        if not project or self._hide_project_financials(request.env.user):
+            return request.redirect('/my')
+        invoice = request.env['account.move'].sudo().browse(invoice_id)
+        if not self._project_has_invoice(project, invoice):
+            return request.redirect(f'/my/analytic_projects/{project_id}/invoices_list')
+        result = 'attachment_uploaded' if self._attach_pdf_to_invoice(invoice) else 'invalid_file'
+        return request.redirect(f'/my/analytic_projects/{project_id}/invoices_list/{invoice_id}?success={result}')
+
+    @http.route(['/my/invoices/<int:invoice_request_id>/view_invoice/upload'], type='http', auth="user", website=True, methods=['POST'], csrf=True)
+    def portal_request_invoice_upload(self, invoice_request_id, **post):
+        """Adjunta un PDF a la factura creada por una solicitud."""
+        invoice_request = request.env['portal.invoice.request'].sudo().browse(invoice_request_id).exists()
+        if not invoice_request or not self._can_access_invoice_request(invoice_request):
+            return request.redirect('/my')
+        if invoice_request.invoice_created:
+            self._attach_pdf_to_invoice(invoice_request.invoice_created)
+        return request.redirect(f'/my/invoices/{invoice_request_id}/view_invoice')
+
     @http.route(['/my/analytic_projects/<int:project_id>/invoices_list/<int:invoice_id>/post_message'], type='http', auth="user", website=True, methods=['POST'], csrf=True)
     def portal_project_invoice_post_message(self, project_id, invoice_id, message, **kw):
         """Permite enviar un mensaje en el chatter de una factura asociada a un proyecto"""
