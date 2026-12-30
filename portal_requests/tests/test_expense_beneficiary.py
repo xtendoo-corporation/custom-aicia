@@ -182,10 +182,49 @@ class TestExpenseBeneficiaryAccounting(AccountTestInvoicingCommon):
         self.assertTrue(request.is_reimbursed)
 
     def test_beneficiary_without_bank_account_blocks_approval(self):
-        self.employee.sudo().bank_account_ids = [Command.clear()]
+        self.employee.sudo().bank_account_ids.unlink()
         for expense_type in ('bienes_servicios', 'liquidacion_gastos'):
             with self.subTest(expense_type=expense_type), self.assertRaises(UserError):
                 self._approve(self._create_request(expense_type, self.employee))
+
+    def test_contact_bank_account_is_used_when_file_has_none(self):
+        employee = self.employee.sudo()
+        bank = employee.bank_account_ids
+        employee.bank_account_ids = [Command.clear()]
+        self.env['res.partner.bank'].create({
+            'acc_number': 'ES9121000418450200051332', 'sequence': 1,
+            'partner_id': employee.work_contact_id.id,
+        })
+        bank.write({'sequence': 20, 'allow_out_payment': True})
+        self.assertFalse(employee.primary_bank_account_id)
+
+        request = self._create_request(employee=self.employee)
+        self._approve(request)
+        self._post_invoice(request.invoice_created)
+        payment = self._pay(request)
+
+        # De las dos cuentas del contacto, la que está marcada como de confianza.
+        self.assertEqual(payment.partner_bank_id, bank)
+        self.assertTrue(request.is_reimbursed)
+
+    def test_employee_file_account_prevails_over_contact(self):
+        employee = self.employee.sudo()
+        self.env['res.partner.bank'].create({
+            'acc_number': 'ES9121000418450200051332', 'sequence': 1,
+            'partner_id': employee.work_contact_id.id, 'allow_out_payment': True,
+        })
+        self.assertEqual(
+            employee._reimbursement_bank_account(self.env.company),
+            employee.bank_account_ids)
+
+    def test_contact_account_of_other_company_or_archived_is_ignored(self):
+        employee = self.employee.sudo()
+        bank = employee.bank_account_ids
+        employee.bank_account_ids = [Command.clear()]
+        bank.company_id = self.env['res.company'].create({'name': 'Otra A favor de'})
+        self.assertFalse(employee._reimbursement_bank_account(self.env.company))
+        bank.write({'company_id': False, 'active': False})
+        self.assertFalse(employee._reimbursement_bank_account(self.env.company))
 
     def test_missing_debt_account_is_reported(self):
         company = self.env['res.company'].create({'name': 'Compañía sin 465'})

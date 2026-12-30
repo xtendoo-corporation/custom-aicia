@@ -66,10 +66,11 @@ class ExpenseRequestBeneficiary(models.Model):
 
     def _check_reimbursable_employee(self, employee):
         """El reembolso se hace por transferencia: hace falta su cuenta."""
-        if not employee.sudo().primary_bank_account_id:
+        if not employee._reimbursement_bank_account(self.env.company):
             raise UserError(_(
-                'El empleado %s no tiene cuenta bancaria en su ficha. Indíquela antes de '
-                'aprobar la solicitud para poder transferirle el reembolso.',
+                'El empleado %s no tiene cuenta bancaria ni en su ficha ni en su contacto. '
+                'Indíquela antes de aprobar la solicitud para poder transferirle el '
+                'reembolso.',
                 employee.sudo().name))
 
     def _get_beneficiary_employee(self):

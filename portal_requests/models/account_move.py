@@ -106,7 +106,8 @@ class AccountMove(models.Model):
                 # Cuenta del empleado: como en los recibos de hr_expense, para
                 # que el registro de pago agrupe tickets y facturas en un
                 # único pago y la transferencia SEPA tenga destino.
-                'partner_bank_id': move.paid_by_employee_id.sudo().primary_bank_account_id.id,
+                'partner_bank_id': move.paid_by_employee_id._reimbursement_bank_account(
+                    move.company_id).id,
                 'line_ids': [
                     Command.create({
                         'name': label,

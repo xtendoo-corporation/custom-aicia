@@ -13,6 +13,18 @@ class HrExpense(models.Model):
                 [('expense_id', 'in', self.ids)], limit=1))
         )
 
+    def _prepare_receipts_vals(self):
+        """Los tickets de una liquidación se reembolsan en la misma cuenta que
+        sus facturas; con cuentas distintas saldrían dos pagos."""
+        receipts_vals = super()._prepare_receipts_vals()
+        expenses_by_employee = self.sudo().grouped('employee_id').items()
+        for vals, (employee, expenses) in zip(
+                receipts_vals, expenses_by_employee, strict=True):
+            if not vals['partner_bank_id'] and expenses._is_portal_liquidation():
+                vals['partner_bank_id'] = employee._reimbursement_bank_account(
+                    expenses.company_id).id
+        return receipts_vals
+
 
 class AccountMoveLine(models.Model):
     _inherit = 'account.move.line'

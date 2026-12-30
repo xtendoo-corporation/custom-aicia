@@ -6,6 +6,7 @@ from . import portal_hr_employee_intern_request_model
 from . import res_company
 from . import portal_hr_expensive_request_model
 from . import expense_beneficiary
+from . import hr_employee
 from . import hr_expense
 from . import portal_inovice_requests_model
 from . import portal_project_end_request_model

@@ -177,7 +177,7 @@ class TestLiquidationEmployeeInvoices(AccountTestInvoicingCommon):
         self.assertFalse(request.expense_id)
 
     def test_employee_without_bank_account_blocks_approval(self):
-        self.employee.sudo().bank_account_ids = [Command.clear()]
+        self.employee.sudo().bank_account_ids.unlink()
         request = self._create_liquidation(100.0, invoices=['hotel.pdf'])
         with self.assertRaises(UserError):
             self._approve(request)
@@ -274,6 +274,27 @@ class TestLiquidationEmployeeInvoices(AccountTestInvoicingCommon):
         self.assertEqual(payments.partner_id, self.employee_partner)
         # La transferencia (y su remesa SEPA) va a la cuenta del empleado.
         self.assertEqual(payments.partner_bank_id, self.employee.primary_bank_account_id)
+        self.assertTrue(request.is_reimbursed)
+
+    def test_contact_bank_account_reimburses_everything_in_one_payment(self):
+        employee = self.employee.sudo()
+        bank = employee.bank_account_ids
+        employee.bank_account_ids = [Command.clear()]
+        self.env['res.partner.bank'].sudo().create({
+            'acc_number': 'ES7921000813610123456789', 'sequence': 1,
+            'partner_id': employee.work_contact_id.id,
+        })
+        bank.sudo().write({'sequence': 20, 'allow_out_payment': True})
+        request = self._create_liquidation(
+            350.0, tickets=['taxi.pdf'], invoices=['hotel.pdf'])
+        self._approve(request)
+        self._complete_and_post(request.employee_invoice_ids, 200.0)
+        self._post_expense(request)
+
+        payments = self._pay_employee(request)
+        self.assertEqual(len(payments), 1)
+        self.assertEqual(payments.amount, 350.0)
+        self.assertEqual(payments.partner_bank_id, bank)
         self.assertTrue(request.is_reimbursed)
 
     def test_reimbursed_invoice_cannot_go_back_to_draft(self):
