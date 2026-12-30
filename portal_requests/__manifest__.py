@@ -1,7 +1,7 @@
 {
     "name": "Aicia portal requests",
     "summary": """Aicia portal requests""",
-    "version": "19.0.1.0.27",
+    "version": "19.0.1.0.28",
     "description": """Aicia portal requests""",
     "company": "Xtendoo",
     "website": "http://www.xtendoo.es",
@@ -25,6 +25,8 @@
         "account_iso20022",
         # Las proformas aprobadas se registran como pedidos de compra confirmados
         "purchase",
+        # Pone el vencimiento a la deuda trasladada al empleado con «A favor de»
+        "aicia_account_menu",
     ],
     "license": "AGPL-3",
     "assets": {

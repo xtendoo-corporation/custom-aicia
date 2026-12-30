@@ -123,9 +123,6 @@ class TestExpenseBeneficiaryAccounting(AccountTestInvoicingCommon):
                 self.assertEqual(request.request_paid_amount, 100.0)
 
     def test_transferred_debt_has_maturity_and_can_be_settled(self):
-        # El vencimiento lo pone aicia_account_menu, que no es dependencia.
-        if not hasattr(self.env['account.move'], '_set_debt_transfer_maturity'):
-            self.skipTest('aicia_account_menu no instalado')
         request = self._create_request(employee=self.employee)
         self._approve(request)
         invoice = request.invoice_created
