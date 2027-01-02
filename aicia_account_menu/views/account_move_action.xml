@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Contexto estándar sin view_no_maturity, que oculta el vencimiento de los apuntes -->
+    <record id="account.action_move_journal_line" model="ir.actions.act_window">
+        <field
+            name="context"
+        >{'default_move_type': 'entry', 'search_default_posted': 1}</field>
+    </record>
+</odoo>

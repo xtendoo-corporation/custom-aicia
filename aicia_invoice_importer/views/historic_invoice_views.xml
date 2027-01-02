@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rule_historic_invoice_company" model="ir.rule">
+        <field name="name">Factura histórica: multicompañía</field>
+        <field name="model_id" ref="model_aicia_historic_invoice"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+
+    <record id="view_historic_invoice_list" model="ir.ui.view">
+        <field name="name">aicia.historic.invoice.list</field>
+        <field name="model">aicia.historic.invoice</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false" delete="false">
+                <field name="date"/>
+                <field name="kind"/>
+                <field name="number"/>
+                <field name="partner_name"/>
+                <field name="partner_vat" optional="show"/>
+                <field name="description" optional="show"/>
+                <field name="amount_untaxed" sum="Base"/>
+                <field name="amount_tax" sum="IVA"/>
+                <field name="amount_total" sum="Total"/>
+                <field name="state" widget="badge" decoration-success="state == 'settled'"
+                       decoration-warning="state == 'pending'" decoration-muted="state == 'cancelled'"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="year" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_historic_invoice_form" model="ir.ui.view">
+        <field name="name">aicia.historic.invoice.form</field>
+        <field name="model">aicia.historic.invoice</field>
+        <field name="arch" type="xml">
+            <form create="false" edit="false" delete="false">
+                <header><field name="state" widget="statusbar"/></header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="number"/></h1></div>
+                    <group>
+                        <group>
+                            <field name="kind"/>
+                            <field name="partner_name"/>
+                            <field name="partner_vat"/>
+                            <field name="partner_id"/>
+                            <field name="description"/>
+                        </group>
+                        <group>
+                            <field name="date"/>
+                            <field name="year"/>
+                            <field name="legacy_id"/>
+                            <field name="amount_untaxed"/>
+                            <field name="amount_tax"/>
+                            <field name="amount_total"/>
+                            <field name="currency_id" invisible="1"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_historic_invoice_search" model="ir.ui.view">
+        <field name="name">aicia.historic.invoice.search</field>
+        <field name="model">aicia.historic.invoice</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="number"/>
+                <field name="partner_name" filter_domain="['|', ('partner_name', 'ilike', self), ('partner_vat', 'ilike', self)]"/>
+                <field name="year"/>
+                <field name="description"/>
+                <filter name="customer" string="Clientes" domain="[('kind', '=', 'customer')]"/>
+                <filter name="supplier" string="Proveedores" domain="[('kind', '=', 'supplier')]"/>
+                <separator/>
+                <filter name="pending" string="Pendientes" domain="[('state', '=', 'pending')]"/>
+                <filter name="settled" string="Liquidadas" domain="[('state', '=', 'settled')]"/>
+                <filter name="cancelled" string="Anuladas" domain="[('state', '=', 'cancelled')]"/>
+                <separator/>
+                <filter name="date" date="date"/>
+                <filter name="by_year" string="Año" context="{'group_by': 'year'}"/>
+                <filter name="by_partner" string="Cliente / Proveedor" context="{'group_by': 'partner_name'}"/>
+                <filter name="by_state" string="Estado" context="{'group_by': 'state'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_historic_invoice" model="ir.actions.act_window">
+        <field name="name">Facturas históricas</field>
+        <field name="res_model">aicia.historic.invoice</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_historic_invoice" action="action_historic_invoice"
+              parent="account.menu_finance" sequence="90"
+              groups="account.group_account_invoice,account.group_account_readonly"/>
+
+    <record id="view_partner_form_historic" model="ir.ui.view">
+        <field name="name">res.partner.form.aicia.historic</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_view_historic_invoices" type="object" class="oe_stat_button"
+                        icon="fa-archive" groups="account.group_account_invoice"
+                        invisible="not historic_invoice_count">
+                    <field name="historic_invoice_count" widget="statinfo" string="Fact. históricas"/>
+                </button>
+            </xpath>
+        </field>
+    </record>
+</odoo>

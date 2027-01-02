@@ -1,0 +1,12 @@
+<odoo>
+    <record id="cash_adjustment_company_rule" model="ir.rule">
+        <field name="name">Disponible: compañías permitidas</field>
+        <field name="model_id" ref="model_aicia_project_cash_adjustment"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="cash_detail_company_rule" model="ir.rule">
+        <field name="name">Detalle de disponible: compañías permitidas</field>
+        <field name="model_id" ref="model_aicia_project_cash_detail"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>

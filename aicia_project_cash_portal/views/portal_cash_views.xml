@@ -1,0 +1,45 @@
+<odoo>
+    <record id="payment_cash_distribution_form" model="ir.ui.view">
+        <field name="name">account.payment.cash.distribution.form</field>
+        <field name="model">account.payment</field>
+        <field name="inherit_id" ref="portal_requests.view_account_payment_form_inherit_analytic_distribution"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[field[@name='main_invoice_analytic_distribution']]" position="replace"/>
+        </field>
+    </record>
+    <record id="payment_cash_distribution_list" model="ir.ui.view">
+        <field name="name">account.payment.cash.distribution.list</field>
+        <field name="model">account.payment</field>
+        <field name="inherit_id" ref="portal_requests.view_account_payment_tree_inherit_analytic_distribution"/>
+        <field name="arch" type="xml">
+            <field name="main_invoice_analytic_distribution" position="replace">
+                <field name="cash_analytic_distribution" widget="analytic_distribution" optional="show"/>
+            </field>
+        </field>
+    </record>
+    <!-- El listado y la ficha de proyecto usan las plantillas de portal_requests,
+         que ya muestran el saldo analítico, igual que los movimientos. Los
+         pendientes de cobro y pago no se muestran: no leen los asientos
+         importados de AiciaWIN. -->
+    <template id="expense_detail_cash" inherit_id="portal_requests.portal_my_expense_detail">
+        <xpath expr="//div[hasclass('portal-detail-main-card')]/div[hasclass('card-body')]" position="inside">
+            <!-- Las gratificaciones ya muestran el saldo en su propio bloque. -->
+            <div class="row" t-if="expense.show_project_credit and expense.type != 'gratificacion'">
+                <div class="col-md-6"><strong>Saldo disponible del proyecto:</strong><p><span t-field="expense.project_credit" t-options='{"widget": "float", "precision": 2}'/> €</p></div>
+            </div>
+        </xpath>
+    </template>
+    <record id="work_group_cash_form" model="ir.ui.view">
+        <field name="name">portal.work.group.cash.form</field>
+        <field name="model">portal.work.group</field>
+        <field name="inherit_id" ref="portal_requests.view_work_group_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Saldo de los proyectos" groups="account.group_account_user">
+                    <field name="cash_currency_id" invisible="True"/>
+                    <field name="portal_balance"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

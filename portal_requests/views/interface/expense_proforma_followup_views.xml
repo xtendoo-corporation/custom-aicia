@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Ficha de la solicitud: pago y anticipo de la proforma -->
+    <record id="view_portal_hr_expensive_request_form_proforma_followup" model="ir.ui.view">
+        <field name="name">portal.hr.expensive.request.form.proforma.followup</field>
+        <field name="model">portal.hr.expensive.request</field>
+        <field name="inherit_id" ref="portal_requests.view_portal_hr_expensive_request_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="proforma_invoiced" invisible="1"/>
+                <field name="proforma_advance_move_id" invisible="1"/>
+                <button name="action_mark_proforma_paid"
+                        string="Marcar proforma como pagada"
+                        type="object"
+                        class="btn-primary"
+                        groups="account.group_account_invoice"
+                        invisible="type != 'proforma' or status != 'approve' or is_paid or not purchase_order_id"/>
+                <button name="action_charge_proforma_advance"
+                        string="Cargar anticipo al Jefe de Equipo"
+                        type="object"
+                        groups="account.group_account_invoice"
+                        confirm="Se cargará el importe del pedido como anticipo (460) al Jefe de Equipo. ¿Continuar?"
+                        invisible="type != 'proforma' or not is_paid or proforma_invoiced or proforma_advance_move_id"/>
+            </xpath>
+            <xpath expr="//group[@name='proforma_group']" position="inside">
+                <field name="proforma_order_amount" invisible="not purchase_order_id"/>
+                <field name="is_paid" readonly="1"/>
+                <field name="paid_date" invisible="not is_paid" readonly="1"/>
+                <field name="proforma_invoiced"/>
+                <field name="proforma_days_pending" invisible="not proforma_days_pending"
+                       decoration-danger="proforma_days_pending &gt; 30"/>
+                <field name="proforma_advance_move_id" invisible="not proforma_advance_move_id"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Informe: proformas aprobadas y su situación -->
+    <record id="view_expense_proforma_followup_list" model="ir.ui.view">
+        <field name="name">portal.hr.expensive.request.proforma.followup.list</field>
+        <field name="model">portal.hr.expensive.request</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <list string="Proformas" create="false"
+                  decoration-danger="is_paid and not proforma_invoiced and not proforma_advance_move_id"
+                  decoration-muted="proforma_invoiced">
+                <field name="user_id" string="Responsable"/>
+                <field name="equip_boss"/>
+                <field name="work_group_id"/>
+                <field name="project" string="Proyecto"/>
+                <field name="proforma_supplier_name" string="Proveedor"/>
+                <field name="proforma_concept" string="Concepto" optional="show"/>
+                <field name="purchase_order_id"/>
+                <field name="proforma_order_currency_id" column_invisible="1"/>
+                <field name="proforma_order_amount" sum="Total"/>
+                <field name="is_paid" string="Pagada"/>
+                <field name="paid_date" string="Fecha de pago"/>
+                <field name="proforma_days_pending"/>
+                <field name="proforma_invoiced"/>
+                <field name="proforma_advance_move_id" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_expense_proforma_followup_search" model="ir.ui.view">
+        <field name="name">portal.hr.expensive.request.proforma.followup.search</field>
+        <field name="model">portal.hr.expensive.request</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <search string="Proformas">
+                <field name="proforma_supplier_name" string="Proveedor"/>
+                <field name="user_id" string="Responsable"/>
+                <field name="equip_boss"/>
+                <field name="project" string="Proyecto"/>
+                <field name="purchase_order_id"/>
+                <filter name="pending_invoice" string="Pagadas sin factura definitiva"
+                        domain="[('is_paid', '=', True), ('proforma_invoiced', '=', False)]"/>
+                <filter name="pending_payment" string="Pendientes de pago"
+                        domain="[('is_paid', '=', False), ('proforma_invoiced', '=', False)]"/>
+                <filter name="advance_charged" string="Anticipo cargado"
+                        domain="[('proforma_advance_move_id', '!=', False)]"/>
+                <filter name="invoiced" string="Con factura definitiva"
+                        domain="[('proforma_invoiced', '=', True)]"/>
+                <group>
+                    <filter name="group_equip_boss" string="Jefe de Equipo" context="{'group_by': 'equip_boss'}"/>
+                    <filter name="group_work_group" string="Grupo de Trabajo" context="{'group_by': 'work_group_id'}"/>
+                    <filter name="group_project" string="Proyecto" context="{'group_by': 'project'}"/>
+                    <filter name="group_user" string="Responsable" context="{'group_by': 'user_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_expense_proforma_followup" model="ir.actions.act_window">
+        <field name="name">Proformas sin factura</field>
+        <field name="res_model">portal.hr.expensive.request</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('type', '=', 'proforma'), ('status', '=', 'approve')]</field>
+        <field name="context">{'search_default_pending_invoice': 1, 'search_default_group_equip_boss': 1}</field>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_expense_proforma_followup_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('portal_requests.view_portal_hr_expensive_request_form')})]"/>
+        <field name="search_view_id" ref="view_expense_proforma_followup_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No hay proformas pagadas pendientes de factura definitiva.</p>
+            <p>Las proformas aprobadas generan un pedido de compra confirmado. Cuando Contabilidad las marca como
+                pagadas aparecen aquí hasta que se publica la factura definitiva del proveedor.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_expense_proforma_followup"
+              name="Proformas sin factura"
+              parent="portal_requests.portal_requests_menu"
+              action="action_expense_proforma_followup"
+              groups="account.group_account_invoice,portal_requests.group_director_manager,portal_requests.group_financial_director"
+              sequence="60"/>
+
+    <!-- Ajustes: cuenta 460 del anticipo -->
+    <record id="proforma_settings_form" model="ir.ui.view">
+        <field name="name">proforma.settings.form</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="portal_requests.gratification_settings_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//app[@name='gratification_pdi']" position="inside">
+                <block title="Proformas sin factura">
+                    <setting string="Cuenta de anticipos (460)"
+                             help="Cuenta a la que se carga al Jefe de Equipo una proforma pagada cuya factura definitiva no llega.">
+                        <field name="proforma_advance_account_id"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>
